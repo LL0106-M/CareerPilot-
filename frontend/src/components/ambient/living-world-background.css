@@ -1,0 +1,47 @@
+.living-world-background {
+  position: fixed;
+  z-index: -2;
+  inset: 0;
+  overflow: hidden;
+  background-color: #17271f;
+  background-image: url('/assets/careerpilot-landscape-v1.webp');
+  background-position: center;
+  background-size: cover;
+  pointer-events: none;
+}
+
+.living-world-background::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: rgba(16, 33, 26, .46);
+  content: '';
+  pointer-events: none;
+}
+
+.living-world-background iframe {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  filter: saturate(.88) contrast(1.04) brightness(.9);
+  pointer-events: none;
+}
+
+.living-world-vignette {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  background: rgba(8, 22, 16, .13);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .living-world-background iframe { visibility: hidden; }
+  .living-world-background {
+    background-color: #17271f;
+    background-image: url('/assets/careerpilot-landscape-v1.webp');
+  }
+}

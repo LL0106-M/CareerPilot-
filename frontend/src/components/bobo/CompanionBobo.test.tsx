@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,13 +33,12 @@ describe('companion Bobo', () => {
     ]).size).toBe(4)
   })
 
-  it('opens a contextual side conversation from the page', async () => {
+  it('keeps Bobo below the compass until the user opens the side conversation', async () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/compass']}><CompanionBobo /></MemoryRouter>)
 
+    expect(screen.queryByRole('complementary', { name: '泊泊侧边对话' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '打开泊泊侧边对话' }))
-
-    expect(screen.getByRole('complementary', { name: '泊泊侧边对话' })).toBeInTheDocument()
     expect(screen.getByText('正在看：罗盘')).toBeInTheDocument()
     expect(screen.getByText('一起看看这个方向还缺什么。')).toBeInTheDocument()
   })
@@ -70,7 +69,7 @@ describe('companion Bobo', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/compass']}><CompanionBobo /></MemoryRouter>)
     await user.click(screen.getByRole('button', { name: '打开泊泊侧边对话' }))
-    await user.type(screen.getByLabelText('给泊泊发送消息'), '我为什么还在犹豫？')
+    fireEvent.change(screen.getByLabelText('给泊泊发送消息'), { target: { value: '我为什么还在犹豫？' } })
     await user.click(screen.getByRole('button', { name: '发送给泊泊' }))
 
     expect(await screen.findByText('先看看你最在意的未知。')).toBeInTheDocument()
@@ -88,7 +87,7 @@ describe('companion Bobo', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/journey']}><CompanionBobo /></MemoryRouter>)
     await user.click(screen.getByRole('button', { name: '打开泊泊侧边对话' }))
-    await user.type(screen.getByLabelText('给泊泊发送消息'), '帮我看看下一步')
+    fireEvent.change(screen.getByLabelText('给泊泊发送消息'), { target: { value: '帮我看看下一步' } })
     await user.click(screen.getByRole('button', { name: '发送给泊泊' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('暂时没有送达')
@@ -101,10 +100,9 @@ describe('companion Bobo', () => {
       id: 'companion-existing', title: '已有对话', updated_at: '2026-11-14T10:00:00Z',
       messages: [{ role: 'user', content: '刚才说到哪里？' }, { role: 'agent', content: '我们说到下一步验证。' }],
     })
-    const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/compass']}><CompanionBobo /></MemoryRouter>)
-    await user.click(screen.getByRole('button', { name: '打开泊泊侧边对话' }))
 
+    await userEvent.click(screen.getByRole('button', { name: '打开泊泊侧边对话' }))
     expect(await screen.findByText('我们说到下一步验证。')).toBeInTheDocument()
     expect(screen.queryByText('正在接上刚才的对话…')).not.toBeInTheDocument()
   })

@@ -103,7 +103,7 @@ export function CompanionBobo() {
             className="companion-trigger"
             aria-label="打开泊泊侧边对话"
             aria-expanded="false"
-            initial={reduceMotion ? false : { opacity: 0, y: 18, scale: 0.94 }}
+            initial={reduceMotion ? undefined : { opacity: 0, y: 18, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduceMotion ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
             whileHover={reduceMotion ? undefined : { y: -4 }}
@@ -117,6 +117,7 @@ export function CompanionBobo() {
 
       <AnimatePresence>
         {open && (
+          <motion.div className="companion-open-shell" initial={reduceMotion ? undefined : { opacity: 0, y: 16, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0, y: 10, scale: .98 }}>
           <aside
             className="companion-drawer glass-strong"
             role="complementary"
@@ -124,7 +125,6 @@ export function CompanionBobo() {
           >
             <header className="companion-drawer-head">
               <div className="companion-identity">
-                <Bobo mood={config.mood} size={72} />
                 <div><small>正在看：{config.label}</small><strong>和泊泊聊聊</strong></div>
               </div>
               <button type="button" aria-label="关闭泊泊侧边对话" onClick={() => setOpen(false)}><X /></button>
@@ -158,6 +158,8 @@ export function CompanionBobo() {
               {error && <p className="chat-error" role="alert">{error}</p>}
             </footer>
           </aside>
+          <button type="button" className="companion-drawer-bobo" aria-label="收起泊泊侧边对话" onClick={() => setOpen(false)}><Bobo mood={config.mood} size={96} /></button>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

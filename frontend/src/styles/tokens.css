@@ -5,9 +5,9 @@
   --brand-mint-light: #e1eee8;
   --brand-sky: #7899ae;
   --brand-amber: #d4a85f;
-  --bg-page: #f7f6f2;
-  --bg-glass: rgba(250, 247, 239, 0.5);
-  --bg-glass-strong: rgba(252, 249, 242, 0.7);
+  --bg-page: #111a13;
+  --bg-glass: #fbfbf7;
+  --bg-glass-strong: #ffffff;
   --text-primary: #24332d;
   --text-secondary: #66756e;
   --text-tertiary: #8f9c96;
@@ -25,5 +25,8 @@
   --radius-xl: 28px;
   --radius-lg: 20px;
   --radius-md: 14px;
-  --shadow-glass: 0 22px 70px rgba(35, 55, 47, 0.12);
+  --shadow-glass: 0 24px 72px rgba(5, 12, 8, 0.22);
+  --surface-white: #ffffff;
+  --surface-warm: #fbfbf7;
+  --nav-glass: rgba(12, 22, 15, 0.78);
 }

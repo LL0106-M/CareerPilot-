@@ -5,6 +5,14 @@
   box-sizing: border-box;
 }
 
+@font-face {
+  font-family: 'CareerPilot Lexend';
+  src: url('/landing-pages/inner-green-assets/lexend-latin.woff2') format('woff2');
+  font-display: swap;
+  font-style: normal;
+  font-weight: 100 900;
+}
+
 html {
   background: var(--bg-page);
   scroll-behavior: smooth;
@@ -14,7 +22,7 @@ body {
   margin: 0;
   min-height: 100vh;
   color: var(--text-primary);
-  font-family: Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: 'CareerPilot Lexend', Inter, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   overflow-x: clip;
@@ -81,19 +89,15 @@ textarea:focus-visible {
 }
 
 .glass-card {
-  border: 1px solid rgba(255, 255, 255, 0.58);
+  border: 1px solid rgba(23, 37, 29, 0.08);
   background: var(--bg-glass);
-  box-shadow: var(--shadow-glass), inset 0 1px 0 rgba(255, 255, 255, 0.64);
-  backdrop-filter: blur(24px) saturate(116%);
-  -webkit-backdrop-filter: blur(24px) saturate(116%);
+  box-shadow: var(--shadow-glass);
 }
 
 .glass-strong {
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(23, 37, 29, 0.08);
   background: var(--bg-glass-strong);
-  box-shadow: var(--shadow-glass), inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(30px) saturate(112%);
-  -webkit-backdrop-filter: blur(30px) saturate(112%);
+  box-shadow: var(--shadow-glass);
 }
 
 .eyebrow {
@@ -108,7 +112,7 @@ textarea:focus-visible {
 .page-title {
   margin: 0;
   font-size: clamp(26px, 2.4vw, 38px);
-  font-weight: 720;
+  font-weight: 760;
   letter-spacing: -0.02em;
 }
 

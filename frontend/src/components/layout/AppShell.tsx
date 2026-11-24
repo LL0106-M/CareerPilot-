@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '../../auth/AuthProvider'
-import { AmbientScene } from '../ambient/AmbientScene'
+import { LivingWorldBackground } from '../ambient/LivingWorldBackground'
 import { CompanionBobo } from '../bobo/CompanionBobo'
 import { ScrollDirector } from '../motion/ScrollDirector'
 import './app-shell.css'
@@ -21,9 +21,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
   return (
-    <div className="app-shell">
+    <div className="app-shell living-ui-shell">
       <ScrollDirector />
-      <AmbientScene />
+      <LivingWorldBackground />
       <header className="topbar">
         <NavLink className="brand-lockup" to="/" aria-label="返回首页">
           <img src="/assets/careerpilot-wordmark-v1.webp" alt="CareerPilot" />

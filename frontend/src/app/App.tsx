@@ -9,6 +9,8 @@ const ChatPage = lazy(() => import('../pages/chat/ChatPage').then(({ ChatPage })
 const TodayPage = lazy(() => import('../pages/today/TodayPage').then(({ TodayPage }) => ({ default: TodayPage })))
 const DreamingPage = lazy(() => import('../pages/dreaming/DreamingPage').then(({ DreamingPage }) => ({ default: DreamingPage })))
 const CompassPage = lazy(() => import('../pages/compass/CompassPage').then(({ CompassPage }) => ({ default: CompassPage })))
+const CompassDetailPage = lazy(() => import('../pages/compass/CompassDetailPage').then(({ CompassDetailPage }) => ({ default: CompassDetailPage })))
+const CompassManagePage = lazy(() => import('../pages/compass/CompassManagePage').then(({ CompassManagePage }) => ({ default: CompassManagePage })))
 const JourneyPage = lazy(() => import('../pages/journey/JourneyPage').then(({ JourneyPage }) => ({ default: JourneyPage })))
 const SettingsPage = lazy(() => import('../pages/settings/SettingsPage').then(({ SettingsPage }) => ({ default: SettingsPage })))
 const MemoryPage = lazy(() => import('../pages/memory/MemoryPage').then(({ MemoryPage }) => ({ default: MemoryPage })))
@@ -40,6 +42,8 @@ export function App() {
           <Route path="/chat" element={<WrapShell><ChatPage /></WrapShell>} />
           <Route path="/dreaming" element={<WrapShell><DreamingPage /></WrapShell>} />
           <Route path="/compass" element={<WrapShell><CompassPage /></WrapShell>} />
+          <Route path="/compass/directions/:directionId" element={<WrapShell><CompassDetailPage /></WrapShell>} />
+          <Route path="/compass/manage" element={<WrapShell><CompassManagePage /></WrapShell>} />
           <Route path="/journey" element={<WrapShell><JourneyPage /></WrapShell>} />
           <Route path="/settings" element={<WrapShell><SettingsPage /></WrapShell>} />
           <Route path="/memory" element={<WrapShell><MemoryPage /></WrapShell>} />

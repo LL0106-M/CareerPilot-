@@ -42,7 +42,7 @@ it('keeps the user intent while moving from home chat into the connected product
   expect(await screen.findByText('我们先收集一条真实证据。')).toBeInTheDocument()
 
   await user.click(screen.getByRole('link', { name: '罗盘' }))
-  expect(await screen.findByRole('heading', { name: /哪一种方向/ })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '你正在靠近的方向' })).toBeInTheDocument()
   await user.click(screen.getByRole('link', { name: '航程' }))
   expect(await screen.findByRole('heading', { name: /一段正在发生的路/ })).toBeInTheDocument()
   await user.click(screen.getByRole('link', { name: '知识库' }))

@@ -7,6 +7,16 @@ import { AuthProvider } from '../../auth/AuthProvider'
 import { AppShell } from './AppShell'
 
 describe('AppShell account menu', () => {
+  it('uses the living world shell behind protected product pages', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'a1', username: '泊泊用户', email: 'pilot@example.com' }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+
+    const { container } = render(<MemoryRouter><AuthProvider><AppShell><div>内容</div></AppShell></AuthProvider></MemoryRouter>)
+
+    await waitFor(() => expect(screen.getByText('内容')).toBeInTheDocument())
+    expect(container.querySelector('.living-ui-shell')).toBeInTheDocument()
+    expect(screen.getByTitle('CareerPilot Living World background')).toBeInTheDocument()
+  })
+
   it('shows the signed-in username and logs out from the top-right menu', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'a1', username: '泊泊用户', email: 'pilot@example.com' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
