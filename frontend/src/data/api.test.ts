@@ -6,6 +6,13 @@ import { AUTH_EXPIRED_EVENT } from '../auth/auth-events'
 describe('CareerPilot API client', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('exposes the run identity before completion so the user can request cancellation', async () => {
+    const events: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('event: started\ndata: {"run_id":"run-1"}\n\nevent: completed\ndata: {"run_id":"run-1","reply":"done"}\n\n')))
+    await api.chatStream({ message: 'hello' }, () => undefined, id => events.push(id))
+    expect(events).toEqual(['run-1'])
+  })
+
   it('sends chat without a client-controlled user id and keeps cookies', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       conversation_id: 'conversation-1',

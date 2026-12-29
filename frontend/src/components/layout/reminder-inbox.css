@@ -1,0 +1,5 @@
+.reminder-inbox { position: relative; margin: 10px 0; }
+.reminder-panel { position: absolute; left: 0; top: 100%; width: min(370px, 80vw); max-height: 60vh; overflow: auto; z-index: 60; padding: 22px; border-radius: 18px; box-shadow: 0 12px 40px #24372b24; background: #fafbf5; }
+.reminder-panel h2 { font-size: 20px; margin: 0 0 8px; }
+.reminder-panel p, .reminder-panel small { font-size: 13px; line-height: 1.7; }
+.reminder-panel article { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid #dce2d7; }

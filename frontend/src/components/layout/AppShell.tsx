@@ -1,5 +1,6 @@
 import { ArrowUpRight, Books, CaretDown, ChatCircleDots, Compass, GearSix, House, Path, SignOut } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
+import { ReminderInbox } from './ReminderInbox'
 import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '../../auth/AuthProvider'
@@ -43,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <Link className="rail-review" to="/dreaming">最近的变化 <ArrowUpRight size={17} /></Link>
+        {account && <ReminderInbox key={account.id} />}
         <div className="rail-note"><small>YOUR OWN PACE</small><p>方向可以改变，<br />走过的路都会留下。</p></div>
 
         <div className="topbar-actions account-menu-wrap">

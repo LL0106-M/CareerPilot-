@@ -20,7 +20,7 @@ export function JourneyPage() {
   const [params, setParams] = useSearchParams()
   const mode = params.get('mode') === 'future' || params.has('future') ? 'future' : 'action'
   const [draftsOpen, setDraftsOpen] = useState(false)
-  const [workTask, setWorkTask] = useState<string>()
+  const [workTask, setWorkTask] = useState<string | undefined>(params.get('task') || undefined)
   const { data, error, loading, reload } = useDashboard()
   const [view, setView] = useState<ViewMode>('path')
   const [active, setActive] = useState(0)
@@ -39,6 +39,8 @@ export function JourneyPage() {
   const [actionPreview, setActionPreview] = useState<ActionPreview>()
   const [actionState, setActionState] = useState<'idle' | 'previewing' | 'confirming' | 'done' | 'error'>('idle')
   const [actionError, setActionError] = useState('')
+  const [actionSettled, setActionSettled] = useState(false)
+  const actionKeys = useRef(new Map<string, string>())
   const [createOpen, setCreateOpen] = useState(false)
   const [createState, setCreateState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [futureLetter, setFutureLetter] = useState<FutureLetter>()
@@ -76,7 +78,7 @@ export function JourneyPage() {
     (job) => job.direction_id === selectedJourney?.direction_id,
   ).filter((job, index, jobs) => jobs.findIndex((item) => item.purpose === job.purpose) === index)
 
-  useEffect(() => scheduleBrowserReminders(data?.journey || []), [data?.journey])
+  useEffect(() => { if (params.get('task')) setWorkTask(params.get('task')!) }, [params])
   useEffect(() => {
     setCompanySelection('')
     setBranchSelection('')
@@ -141,6 +143,7 @@ export function JourneyPage() {
         end: task.end_at || end.toISOString(),
       })
       setActionPreview(preview)
+      setActionSettled(false)
       setActionState('idle')
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : '无法生成预览')
@@ -149,14 +152,21 @@ export function JourneyPage() {
   }
 
   async function confirmAndApply() {
-    if (!actionPreview) return
+    if (!actionPreview || actionSettled || actionState === 'confirming') return
     setActionState('confirming'); setActionError('')
     try {
       const confirmation = await api.confirmAction(actionPreview.action_id, actionPreview.preview_hash)
-      await api.applyAction(actionPreview.action_id, confirmation.confirmation_token, confirmation.preview_hash, crypto.randomUUID())
-      setActionState('done')
+      if (!actionKeys.current.has(actionPreview.action_id)) actionKeys.current.set(actionPreview.action_id, crypto.randomUUID())
+      const receipt = await api.applyAction(actionPreview.action_id, confirmation.confirmation_token, confirmation.preview_hash, actionKeys.current.get(actionPreview.action_id)!)
+      setActionSettled(true)
+      if (receipt.status === 'completed') setActionState('done')
+      else {
+        setActionState('error')
+        setActionError(receipt.status === 'failed' ? '操作未完成。请检查应用连接和权限，再重新生成预览。' : '尚无法确认是否已创建。请先到飞书日历核对，不要重复创建。')
+      }
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : '外部应用没有执行成功')
+      setActionSettled(true)
+      setActionError(`尚无法确认执行结果，请先到飞书核对。${reason instanceof Error ? reason.message : ''}`)
       setActionState('error')
     }
   }
@@ -177,9 +187,6 @@ export function JourneyPage() {
     } catch {
       setCreateState('error')
       return
-    }
-    if (input.reminderMinutes > 0) {
-      try { await requestNotificationPermission() } catch { /* saved locally already */ }
     }
     try { await reload() } catch { /* saved locally already */ }
   }
@@ -207,6 +214,7 @@ export function JourneyPage() {
       <header className="journey-hero"><div><p className="eyebrow">Journey</p><h1>每一步，都可以有陪伴。</h1><p>一起推进眼前的事，也给未来的可能留一点空间。</p></div>{mode === 'action' && <div className="journey-header-actions"><button type="button" className="secondary-button" onClick={() => setDraftsOpen(!draftsOpen)} aria-expanded={draftsOpen}>行动草案</button><button type="button" className="primary-button" onClick={() => { setCreateOpen(true); setCreateState('idle') }}><Plus /> 添加日程</button><div className="journey-view-switch glass-strong">{([['path','航线',Path],['calendar','日历',CalendarBlank],['footprints','足迹',Footprints]] as const).map(([key,label,Icon]) => <button type="button" key={key} className={view === key ? 'active' : ''} onClick={() => setView(key)}><Icon />{label}</button>)}</div></div>}</header>
       <nav className="journey-mode-switch" aria-label="航程方式">{([['action', '一起推进'], ['future', '和未来聊聊']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={mode === key} onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.set('mode', key); if (key === 'action') next.delete('future'); return next })}>{label}</button>)}</nav>
       {mode === 'future' ? <FutureWorkspace /> : <>
+      {workTask && <section aria-label="当前打开的任务"><button type="button" className="text-button" onClick={() => setWorkTask(undefined)}>关闭工作区</button><ActionWorkspace key={workTask} taskId={workTask} /></section>}
       {draftsOpen && <JourneyDrafts onConfirmed={() => void reload()} />}
       {loading && <div className="state-panel glass-card">正在展开你的航程……</div>}
       {error && <div className="state-panel glass-card error">{error}<button type="button" onClick={() => void reload()}>重试</button></div>}
@@ -223,7 +231,7 @@ export function JourneyPage() {
         {view === 'path' && selectedBranch?.status === 'draft' && <section className="draft-branch-panel glass-strong"><p className="eyebrow">Target branch</p><h2>{activeCompany} · {branchBusiness(selectedBranch)}</h2><strong>尚未开始准备</strong><p>{selectedBranch.rationale}</p><p>岗位方向的基础行动会自动复用；确认后只增加这个目标特有的行动。</p><button type="button" className="primary-button" onClick={() => { setBranchState('idle'); setBranchConfirm(selectedBranch.id) }}>开始准备这个目标</button></section>}
         {view === 'path' && visibleGroup && selectedBranch?.status !== 'draft' && <PathView group={visibleGroup} onAdvance={advance} onPreview={openExternalPreview} onFutureLetter={openFutureLetter} futureState={futureState} futureLetter={futureLetter} workTask={workTask} onWork={task => setWorkTask(previous => previous === task.id ? undefined : task.id)} />}
         {view === 'calendar' && <CalendarView tasks={visibleTasks} onSync={openExternalPreview} />}
-        {view === 'footprints' && <FootprintView tasks={visibleTasks} />}
+        {view === 'footprints' && <FootprintView tasks={visibleTasks} onWork={task => setWorkTask(task.id)} />}
         <p className="mutation-note center" aria-live="polite">{status === 'saving' ? '正在推进……' : status === 'saved' ? '航程已更新。' : status === 'error' ? '这次没有更新成功。' : ''}</p>
       </>}
       </>}
@@ -232,7 +240,7 @@ export function JourneyPage() {
       {createOpen && <CalendarCreateDialog onClose={() => setCreateOpen(false)} onSave={createEvent} saving={createState === 'saving'} />}
       {reflectionTask && <ActionReflectionDialog title={reflectionTask.title} value={reflection} saving={status === 'saving'} error={status === 'error'} onChange={setReflection} onClose={() => setReflectionTask(undefined)} onSave={() => void completeTask()} stance={stance} onStanceChange={reflectionTask.question_id ? setStance : undefined} />}
       {branchConfirm && <div className="modal-backdrop"><div className="modal-panel glass-strong" role="dialog" aria-modal="true" aria-label="确认开始目标分支"><Path size={28} /><h2>开始准备这个目标？</h2><p>只会新增目标差异行动，通用主线不会复制。</p>{branchState === 'error' && <p className="chat-error" role="alert">这次没有开始成功，请重试。</p>}<div className="modal-actions"><button type="button" className="text-button" onClick={() => setBranchConfirm(undefined)} disabled={branchState === 'saving'}>取消</button><button type="button" className="primary-button" onClick={() => void activateBranch()} disabled={branchState === 'saving'}>{branchState === 'saving' ? '正在开始…' : '确认开始准备'}</button></div></div></div>}
-      {previewOpen && <div className="modal-backdrop"><div className="modal-panel glass-strong" role="dialog" aria-modal="true" aria-label="确认调用外部应用"><CloudArrowUp size={28} /><h2>先预览，再交给其他应用</h2><p>CareerPilot 会先生成操作预览。你确认内容和目标应用后，才会真正执行。</p><div className="preview-row"><span>目标</span><strong>飞书日历</strong></div><div className="preview-row"><span>内容</span><strong>{current?.tasks[0]?.title}</strong></div>{actionPreview && <div className="action-confirmation"><p className="eyebrow">等待你的最终确认</p><small>预览已由后端生成；只有点击确认后才会写入外部应用。</small></div>}{actionState === 'done' && <p className="action-success">已交给飞书日历。</p>}{actionError && <p className="chat-error" role="alert">{actionError}</p>}<div className="modal-actions"><button className="text-button" type="button" onClick={() => { setPreviewOpen(false); setActionPreview(undefined); setActionState('idle'); setActionError('') }}>关闭</button>{!actionPreview && actionState !== 'done' && <button className="primary-button" type="button" onClick={() => void generatePreview()} disabled={actionState === 'previewing'}>{actionState === 'previewing' ? '正在生成…' : '生成预览'}</button>}{actionPreview && actionState !== 'done' && <button className="primary-button" type="button" onClick={() => void confirmAndApply()} disabled={actionState === 'confirming'}>{actionState === 'confirming' ? '正在执行…' : '确认并创建日程'}</button>}</div></div></div>}
+      {previewOpen && <div className="modal-backdrop"><div className="modal-panel glass-strong" role="dialog" aria-modal="true" aria-label="确认调用外部应用"><CloudArrowUp size={28} /><h2>先预览，再同步到飞书日历</h2><p>CareerPilot 会先生成操作预览。你确认内容和目标应用后，才会真正执行。</p><div className="preview-row"><span>目标</span><strong>飞书日历</strong></div><div className="preview-row"><span>内容</span><strong>{String(actionPreview?.payload.summary || syncTask?.title || '')}</strong></div>{actionPreview && <div className="preview-row"><span>时间（含时区）</span><strong>{String(actionPreview.payload.start || '')} — {String(actionPreview.payload.end || '')}</strong></div>}<p><Link to="/settings">管理应用连接与授权</Link></p>{actionPreview && <div className="action-confirmation"><p className="eyebrow">等待你的最终确认</p><small>预览已由后端生成；只有点击确认后才会写入外部应用。</small></div>}{actionState === 'done' && <p className="action-success">已交给飞书日历。</p>}{actionError && <p className="chat-error" role="alert">{actionError}</p>}<div className="modal-actions"><button className="text-button" type="button" disabled={actionState === 'confirming' || actionState === 'previewing'} onClick={() => { setActionSettled(false); setPreviewOpen(false); setActionPreview(undefined); setActionState('idle'); setActionError('') }}>关闭</button>{!actionPreview && actionState !== 'done' && <button className="primary-button" type="button" onClick={() => void generatePreview()} disabled={actionState === 'previewing'}>{actionState === 'previewing' ? '正在生成…' : '生成预览'}</button>}{actionPreview && !actionSettled && actionState !== 'done' && <button className="primary-button" type="button" onClick={() => void confirmAndApply()} disabled={actionState === 'confirming'}>{actionState === 'confirming' ? '正在执行…' : '确认并创建日程'}</button>}</div></div></div>}
     </div>
   )
 }
@@ -321,13 +329,13 @@ function PathView({ group, onAdvance, onPreview, onFutureLetter, futureState, fu
     <div className="journey-path-main">
       <aside className="journey-story glass-card"><p className="eyebrow">Why this journey</p><h2>{group.name}</h2><p>{focus.why || '用一次真实行动补充证据，而不是只靠想象判断方向。'}</p><div className="next-milestone"><Sparkle weight="fill" /><span>下一节点</span><strong>{focus.due}</strong></div></aside>
       <article className="focus-action glass-strong"><span className={`state state-${focus.state}`}>{focus.state}</span><p className="eyebrow">One focus action</p><h2>{focus.title}</h2><p>现在只需要看这一件。其他动作仍在航线上，但不会同时占据你的注意力。</p>
-        <div className="focus-actions"><button type="button" className="primary-button" aria-expanded={workTask === focus.id} onClick={() => onWork(focus)}>一起准备这一步 · 打开工作区</button><button type="button" className="secondary-button" onClick={() => void onAdvance(focus)} disabled={focus.state === '已完成'}>{focus.state === '准备开始' ? '开始这一步' : focus.state === '进行中' ? '完成并留下足迹' : '已经完成'} <ArrowRight /></button><button type="button" className="secondary-button" onClick={() => onPreview(focus)}><CloudArrowUp /> 调用其他 App</button></div>
+        <div className="focus-actions"><button type="button" className="primary-button" aria-expanded={workTask === focus.id} onClick={() => onWork(focus)}>一起准备这一步 · 打开工作区</button><button type="button" className="secondary-button" onClick={() => void onAdvance(focus)} disabled={focus.state === '已完成'}>{focus.state === '准备开始' ? '开始这一步' : focus.state === '进行中' ? '完成并留下足迹' : '已经完成'} <ArrowRight /></button><button type="button" className="secondary-button" onClick={() => onPreview(focus)}><CloudArrowUp /> 同步到飞书日历</button></div>
         {journeyId && <button type="button" className="text-button future-letter-trigger" onClick={() => void onFutureLetter(journeyId)} disabled={futureState === 'loading'}>{futureState === 'loading' ? '正在等未来回信…' : '给未来的我写一句话'}</button>}{futureState === 'error' && <p className="chat-error" role="alert">未来回信暂时没有寄到，请稍后再试。</p>}
       </article>
     </div>
-    {workTask === focus.id && <ActionWorkspace key={focus.id} taskId={focus.id} />}
+
     {futureLetter && futureLetter.journey_id === journeyId && <FutureLetterPanel letter={futureLetter} />}
-    <ol className="journey-route">{group.tasks.map((task,index) => <li className={`route-step state-${task.state}`} key={task.id}><span>{index + 1}</span><div><strong>{task.title}</strong><small>{task.state}</small></div></li>)}</ol>
+    <ol className="journey-route">{group.tasks.map((task,index) => <li className={`route-step state-${task.state}`} key={task.id}><span>{index + 1}</span><div><strong>{task.title}</strong><small>{task.state}</small><button type="button" className="text-button" onClick={() => onWork(task)}>打开工作区 · {task.title}</button></div></li>)}</ol>
   </section>
 }
 
@@ -371,25 +379,9 @@ function CalendarCreateDialog({ onClose, onSave, saving }: { onClose: () => void
   return <div className="modal-backdrop"><form className="modal-panel calendar-create-form glass-strong" role="dialog" aria-modal="true" aria-label="添加日程" onSubmit={(event) => { event.preventDefault(); void onSave(value) }}><CalendarBlank size={28} /><h2>添加到 CareerPilot 日历</h2><p>日程先保存在这里，之后可选择同步到飞书。</p><label>日程标题<input aria-label="日程标题" required value={value.title} onChange={(event) => setValue({...value,title:event.target.value})} /></label><label>开始时间<input aria-label="开始时间" type="datetime-local" required value={value.startAt} onChange={(event) => setValue({...value,startAt:event.target.value})} /></label><label>提醒时间<select aria-label="提醒时间" value={value.reminderMinutes} onChange={(event) => setValue({...value,reminderMinutes:Number(event.target.value)})}><option value="0">不提醒</option><option value="10">提前 10 分钟</option><option value="30">提前 30 分钟</option><option value="60">提前 1 小时</option><option value="1440">提前 1 天</option></select></label><label>腾讯会议链接（可选）<input aria-label="腾讯会议链接" type="url" placeholder="https://meeting.tencent.com/..." value={value.meetingUrl} onChange={(event) => setValue({...value,meetingUrl:event.target.value})} /></label><label>备注（可选）<textarea aria-label="备注" value={value.notes} onChange={(event) => setValue({...value,notes:event.target.value})} /></label><div className="modal-actions"><button type="button" className="text-button" onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={saving}>{saving ? '正在保存…' : '保存到 CareerPilot'}</button></div></form></div>
 }
 
-async function requestNotificationPermission() {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'default') return
-  await Notification.requestPermission()
-}
-
-function scheduleBrowserReminders(tasks: JourneyItem[]) {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return undefined
-  const timers = tasks.flatMap((task) => {
-    if (!task.start_at || !task.reminder_minutes) return []
-    const delay = new Date(task.start_at).getTime() - task.reminder_minutes * 60_000 - Date.now()
-    if (delay <= 0 || delay > 2_147_000_000) return []
-    return [window.setTimeout(() => new Notification(task.title,{body: task.meeting_url ? '日程即将开始，腾讯会议链接已准备好。' : '日程即将开始。'}),delay)]
-  })
-  return () => timers.forEach((timer) => window.clearTimeout(timer))
-}
-
-function FootprintView({ tasks }: { tasks: JourneyItem[] }) {
+function FootprintView({ tasks, onWork }: { tasks: JourneyItem[]; onWork: (task: JourneyItem) => void }) {
   const done = tasks.filter((task) => task.state === '已完成')
-  return <section className="footprint-board"><header><p className="eyebrow">Footprints</p><h2>真实行动留下的足迹</h2><p>这里只记录已经发生的事，不用完成率替你定义进展。</p></header>{done.length === 0 ? <div className="state-panel glass-card"><Footprints size={34} /><h3>第一枚足迹还在路上</h3><p>完成一个真实行动后，这里才会出现记录；不会用空卡片催促你。</p></div> : done.map((task) => <article className="footprint-card glass-card" key={task.id}><CheckCircle size={24} weight="fill" /><div><strong>{task.title}</strong><p>{task.reflection || '你推进了这一小步。之后可以在对话里回看，它改变了什么。'}</p></div></article>)}</section>
+  return <section className="footprint-board"><header><p className="eyebrow">Footprints</p><h2>真实行动留下的足迹</h2><p>这里只记录已经发生的事，不用完成率替你定义进展。</p></header>{done.length === 0 ? <div className="state-panel glass-card"><Footprints size={34} /><h3>第一枚足迹还在路上</h3><p>完成一个真实行动后，这里才会出现记录；不会用空卡片催促你。</p></div> : done.map((task) => <article className="footprint-card glass-card" key={task.id}><CheckCircle size={24} weight="fill" /><div><strong>{task.title}</strong><p>{task.reflection || '你推进了这一小步。之后可以在对话里回看，它改变了什么。'}</p><button type="button" className="text-button" onClick={() => onWork(task)}>回看工作区 · {task.title}</button></div></article>)}</section>
 }
 
 function parseJourneyDate(value: string): Date | null {

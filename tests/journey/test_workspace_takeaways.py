@@ -10,6 +10,22 @@ async def ready(s):
     return await s.send('alice', b['id'], text='我的取舍', expected_version=1, request_id='turn')
 
 
+@pytest.mark.asyncio
+async def test_action_takeaway_keeps_action_provenance(setup):
+    from careerpilot.journey.workspace_takeaways import WorkspaceTakeaways
+    from careerpilot.compass_question_actions import CompassQuestionActionService
+    s, p, _ = setup
+    d = direction(p)
+    q = p.compass_workspace.create_entry('alice', d['id'], kind='question', content='工作节奏', request_id='q')
+    task = CompassQuestionActionService(p, model=None).confirm('alice', d['id'], q['id'], action='访谈', time_budget_minutes=30, completion_criteria=['记录发现'], expected_question_version=1, request_id='task')
+    w = s.action_workspace('alice', task['id'])
+    b = await s.send('alice', w['id'], text='再了解一下', expected_version=1, request_id='turn')
+    item = takeaway(WorkspaceTakeaways(s), b, d)
+    assert p.compass_workspace.entry('alice', d['id'], item['result_id'])['source']['kind'] == 'action_takeaway'
+    draft = takeaway(WorkspaceTakeaways(s), b, d, kind='action', request_id='draft')
+    assert confirm(WorkspaceTakeaways(s), draft)['created_via'] == 'action_workspace'
+
+
 def takeaway(service, b, d, kind='question', request_id='take'):
     return service.create('alice', b['id'], turn_id=b['turns'][0]['id'], kind=kind,
         content='我想了解团队协作', direction_id=d['id'], expected_version=b['version'], request_id=request_id)

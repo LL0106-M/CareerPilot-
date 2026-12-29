@@ -190,8 +190,9 @@ async def test_service_streams_text_before_completed_result() -> None:
         )
     ]
 
-    assert [event.type for event in streamed] == ["delta", "delta", "completed"]
-    assert [event.text for event in streamed[:2]] == ["先别急，", "我们一起看。"]
+    assert [event.type for event in streamed] == ["started", "delta", "delta", "completed"]
+    assert streamed[0].run_id == streamed[-1].result.run_id
+    assert [event.text for event in streamed[1:3]] == ["先别急，", "我们一起看。"]
     assert streamed[-1].result is not None
     assert streamed[-1].result.reply == "先别急，我们一起看。"
     assert events == ["stream"]

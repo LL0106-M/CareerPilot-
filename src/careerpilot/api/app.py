@@ -4,6 +4,7 @@ import logging
 import json
 import re
 import sqlite3
+from careerpilot.journey.reminders import JourneyReminders
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -242,11 +243,21 @@ def create_app(
                 except Exception:
                     logging.getLogger(__name__).warning('Compass worker temporarily unavailable')
                 await asyncio.sleep(2)
+        async def reminder_worker():
+            while True:
+                try:
+                    resolve_reminders().process()
+                except Exception:
+                    logging.getLogger(__name__).warning('Reminder worker temporarily unavailable')
+                await asyncio.sleep(20)
         worker = asyncio.create_task(research_worker())
+        reminders_worker = asyncio.create_task(reminder_worker())
         try:
             yield
         finally:
             worker.cancel()
+            reminders_worker.cancel()
+            await asyncio.gather(reminders_worker, return_exceptions=True)
             try:
                 await worker
             except asyncio.CancelledError:
@@ -525,8 +536,27 @@ def create_app(
         if journey_workspace_service is None:
             services = resolve_compass_services()
             journey_workspace_service = JourneyWorkspaceService(
-                resolve_product_store(), model=services[2].model, research=services[0])
+                resolve_product_store(), model=services[2].model, research=services[0], memory=resolve_memory_service())
         return journey_workspace_service
+
+    reminder_service = None
+
+    def resolve_reminders():
+        nonlocal reminder_service
+        if reminder_service is None:
+            reminder_service = JourneyReminders(resolve_product_store())
+        return reminder_service
+
+    @app.get('/v1/me/reminders')
+    async def list_reminders(identity: Identity = Depends(resolve_identity)):
+        resolve_reminders().process()
+        return {'items': resolve_reminders().list(identity.owner_id)}
+
+    @app.post('/v1/me/reminders/{reminder_id}/read')
+    async def read_reminder(reminder_id: str, identity: Identity = Depends(resolve_identity)):
+        if not resolve_reminders().acknowledge(identity.owner_id, reminder_id):
+            raise HTTPException(status_code=404, detail='reminder not found')
+        return {'status': 'read'}
 
     def resolve_cognitive_store() -> SqliteCognitiveStore:
         nonlocal cognitive_store, owned_cognitive_store
@@ -749,7 +779,9 @@ def create_app(
                 async for event in resolve_chat_service().stream_chat(command):
                     if await http_request.is_disconnected():
                         return
-                    if event.type == "delta":
+                    if event.type == "started":
+                        yield _sse_event("started", {"run_id": event.run_id})
+                    elif event.type == "delta":
                         yield _sse_event("delta", {"text": event.text})
                     elif event.result is not None:
                         result = event.result

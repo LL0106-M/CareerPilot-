@@ -179,27 +179,40 @@ class SqliteActionStore:
             resource_constraints=dict(resource_constraints or {}),
             granted_at=_utc_now(),
         )
-        self._connection.execute(
-            """
-            INSERT INTO permission_grants (
-                id, owner_id, provider_id, capabilities_json, purpose,
-                scope_snapshot_json, resource_constraints_json, granted_at, revoked_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                grant.id,
-                grant.owner_id,
-                grant.provider_id,
-                json.dumps(grant.capabilities),
-                grant.purpose,
-                json.dumps(grant.scope_snapshot),
-                json.dumps(grant.resource_constraints),
-                grant.granted_at,
-                grant.revoked_at,
-            ),
-        )
-        self._connection.commit()
-        return grant
+        with self._lock, self._connection:
+            # Identical retries must not leave an older permission active after revoke.
+            rows = self._connection.execute(
+                'SELECT * FROM permission_grants WHERE owner_id=? AND provider_id=? AND revoked_at IS NULL',
+                (owner_id, provider_id),
+            ).fetchall()
+            for row in rows:
+                existing = self._row_to_grant(row)
+                if (set(existing.capabilities) == set(grant.capabilities)
+                        and existing.purpose == grant.purpose
+                        and set(existing.scope_snapshot) == set(grant.scope_snapshot)
+                        and existing.resource_constraints == grant.resource_constraints):
+                    return existing
+            self._connection.execute(
+                """
+                INSERT INTO permission_grants (
+                    id, owner_id, provider_id, capabilities_json, purpose,
+                    scope_snapshot_json, resource_constraints_json, granted_at, revoked_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    grant.id,
+                    grant.owner_id,
+                    grant.provider_id,
+                    json.dumps(grant.capabilities),
+                    grant.purpose,
+                    json.dumps(grant.scope_snapshot),
+                    json.dumps(grant.resource_constraints),
+                    grant.granted_at,
+                    grant.revoked_at,
+                ),
+            )
+            self._connection.commit()
+            return grant
 
     def find_active_grant(
         self, owner_id: str, provider_id: str, capability: str

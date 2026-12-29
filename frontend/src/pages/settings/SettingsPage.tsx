@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 import { useAuth } from '../../auth/AuthProvider'
 import { api, type RelationshipDimension } from '../../data/api'
+import { IntegrationSettings } from './IntegrationSettings'
+import { Link } from 'react-router-dom'
 
 const preferenceQuestions: Array<{
   dimension: RelationshipDimension['dimension']
@@ -61,6 +63,7 @@ export function SettingsPage() {
       </section>
 
       <div className="settings-grid">
+        <IntegrationSettings />
         <SettingsCard title="你的账户" description="该账户用于隔离并保护你的个人数据">
           <Row label="用户名" value={account?.username ?? '—'} />
           <Row label="已验证邮箱" value={account?.email ?? '—'} />
@@ -73,22 +76,18 @@ export function SettingsPage() {
           </div>
         </SettingsCard>
 
-        <SettingsCard title="通知强度" description="今天页和桌面通知会用到">
-          <Row label="每日问候" value="开启" />
-          <Row label="截止岗位提醒" value="提前 3 天" />
-          <Row label="离线反思摘要" value="每天早上" />
+        <SettingsCard title="提醒方式" description="日程提醒保存在站内提醒中，服务端运行时检查到期时间。">
+          <Row label="浏览器关闭后的系统推送" value="尚未接入" />
+          <Row label="每日问候、岗位截止自动提醒" value="尚未开启" />
         </SettingsCard>
 
-        <SettingsCard title="记忆与资料权限" description="这些是将来最需要注意的开关">
-          <Row label="允许泊泊读取长期记忆" value="开启" />
-          <Row label="允许泊泊写入长期记忆" value="仅保守写入" />
-          <Row label="个人资料参与检索" value="开启" />
+        <SettingsCard title="记忆与资料权限" description="工作区按次选择是否参考个人背景；模型生成的未来情境不会自动写入真实记忆。">
+          <Link to="/memory">查看、暂停或删除个人记忆</Link>
+          <Link to="/knowledge/personal">管理个人资料</Link>
         </SettingsCard>
 
-        <SettingsCard title="数据" description="随时拿走，随时清空">
-          <Row label="导出全部对话和记忆" action="导出 JSON" />
-          <Row label="清空长期记忆" action="清空" danger />
-          <Row label="删除全部个人资料" action="删除" danger />
+        <SettingsCard title="数据" description="查看当前可用的数据管理方式">
+          <Row label="全部数据一键导出 / 清空" value="尚未提供；请在记忆和资料页面逐项管理" />
         </SettingsCard>
       </div>
     </div>

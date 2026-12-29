@@ -23,6 +23,7 @@ class TurnCreate(WorkspaceRequest):
     expected_version: int = Field(ge=1)
     request_id: str = Field(min_length=1, max_length=128)
     use_sources: bool = False
+    use_personal_context: bool = False
 
 
 class NotesUpdate(WorkspaceRequest):

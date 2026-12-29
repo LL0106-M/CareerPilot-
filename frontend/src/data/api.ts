@@ -643,6 +643,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 async function streamChat(
   body: ChatRequest,
   onDelta: (text: string) => void,
+  onStarted?: (runId: string) => void,
 ): Promise<ChatResponse> {
   let response: Response
   try {
@@ -674,6 +675,7 @@ async function streamChat(
     })
     if (dataLines.length === 0) return
     const payload = JSON.parse(dataLines.join('\n')) as Record<string, unknown>
+    if (eventName === 'started' && typeof payload.run_id === 'string') onStarted?.(payload.run_id)
     if (eventName === 'delta' && typeof payload.text === 'string') onDelta(payload.text)
     if (eventName === 'completed') completed = payload as unknown as ChatResponse
     if (eventName === 'error') {
@@ -709,6 +711,15 @@ function toQuery(params: Record<string, string | undefined>) {
 }
 
 export const api = {
+  getIntegrations() {
+    return request<{ items: Array<{ provider_id: string; capability: string; configured: boolean; connection_state: string; grant_state: string; grant_id: string | null }> }>('/v1/me/integrations')
+  },
+  grantCalendar() {
+    return request('/v1/me/integrations/feishu/grants', { method: 'POST', body: JSON.stringify({ capabilities: ['calendar.create'], purpose: '用户确认后同步航程日程', scope_snapshot: ['calendar.create'] }) })
+  },
+  revokeIntegration(provider: string, grant: string) {
+    return request(`/v1/me/integrations/${encodeURIComponent(provider)}/grants/${encodeURIComponent(grant)}`, { method: 'DELETE' })
+  },
   getCurrentAccount() {
     return request<Account>('/v1/auth/me')
   },
@@ -734,9 +745,11 @@ export const api = {
   chat(body: ChatRequest) {
     return request<ChatResponse>('/v1/chat', { method: 'POST', body: JSON.stringify(body) })
   },
-  chatStream(body: ChatRequest, onDelta: (text: string) => void) {
-    return streamChat(body, onDelta)
+  chatStream(body: ChatRequest, onDelta: (text: string) => void, onStarted?: (runId: string) => void) {
+    return streamChat(body, onDelta, onStarted)
   },
+  getRun(id: string) { return request<{ status: string; stage: string; step: number; cancellation_requested: boolean }>(`/v1/runs/${encodeURIComponent(id)}`) },
+  cancelRun(id: string) { return request(`/v1/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }) },
   getConversations() {
     return request<{ items: ConversationSummary[] }>('/v1/me/conversations')
   },
@@ -997,7 +1010,7 @@ export const api = {
     })
   },
   applyAction(actionId: string, confirmationToken: string, previewHash: string, idempotencyKey: string) {
-    return request<{ status: string; external_reference?: string }>(`/v1/me/actions/${encodeURIComponent(actionId)}/apply`, {
+    return request<{ status: 'completed' | 'failed' | 'unknown'; external_reference?: string; observations: string[]; retryable: boolean }>(`/v1/me/actions/${encodeURIComponent(actionId)}/apply`, {
       method: 'POST',
       body: JSON.stringify({ confirmation_token: confirmationToken, preview_hash: previewHash, idempotency_key: idempotencyKey }),
     })

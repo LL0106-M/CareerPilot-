@@ -14,6 +14,16 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 beforeEach(() => clearWorkspaceDrafts())
 afterEach(() => vi.unstubAllGlobals())
 
+it('offers action takeaways with actual directions and explicit personal context permission', async () => {
+  vi.stubGlobal('fetch', vi.fn(async url => json(String(url).endsWith('/compass/workspace')
+    ? { directions: [{ id: 'd', label: '产品', status: 'confirmed' }] }
+    : { ...ready(), kind: 'action', direction_id: 'd' })))
+  render(<MemoryRouter><ActionWorkspace taskId="task" /></MemoryRouter>)
+  await userEvent.click(await screen.findByRole('button', { name: '留下这一点' }))
+  expect(await screen.findByRole('option', { name: '产品' })).toBeInTheDocument()
+  expect(screen.getByLabelText('参考我的相关记忆与罗盘条目')).not.toBeChecked()
+})
+
 it('creates a future without a task and does not automatically call the model', async () => {
   const fetchMock = vi.fn(async (url, init) => {
     if (String(url).endsWith('/compass/workspace')) return json({ directions: [] })

@@ -9,7 +9,7 @@ import { ChatPage } from './ChatPage'
 vi.mock('../../data/api', () => ({ api: {
   chat: vi.fn(), chatStream: vi.fn(), getConversations: vi.fn(), getConversation: vi.fn(),
   getDashboard: vi.fn(), uploadDocument: vi.fn(), acceptDirectionSignal: vi.fn(),
-  undoCompassUpdate: vi.fn(),
+  undoCompassUpdate: vi.fn(), getRun: vi.fn(), cancelRun: vi.fn(),
 } }))
 
 describe('chat page', () => {
@@ -25,6 +25,28 @@ describe('chat page', () => {
     vi.mocked(api.uploadDocument).mockReset()
     vi.mocked(api.acceptDirectionSignal).mockReset()
     vi.mocked(api.undoCompassUpdate).mockReset()
+    vi.mocked(api.getRun).mockReset().mockResolvedValue({ stage: 'execute', step: 2, cancellation_requested: false } as Awaited<ReturnType<typeof api.getRun>>)
+    vi.mocked(api.cancelRun).mockReset().mockResolvedValue({} as Awaited<ReturnType<typeof api.cancelRun>>)
+  })
+
+  it('shows the started run and requests cancellation without claiming immediate stop', async () => {
+    let finish!: () => void
+    const gate = new Promise<void>(resolve => { finish = resolve })
+    vi.mocked(api.chatStream).mockImplementation(async (_body, _delta, onStarted) => {
+      onStarted?.('running-1')
+      await gate
+      return { conversation_id: 'c1', run_id: 'running-1', reply: '本轮已结束。' } as Awaited<ReturnType<typeof api.chatStream>>
+    })
+    render(<MemoryRouter><ChatPage /></MemoryRouter>)
+    await userEvent.type(screen.getByLabelText('给泊泊发送消息'), '帮我准备')
+    await userEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(await screen.findByText('正在准备回复 · 第 2 步')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '请求停止' }))
+    expect(api.cancelRun).toHaveBeenCalledWith('running-1')
+    expect(await screen.findByText('已请求停止，正在等待安全退出…')).toBeInTheDocument()
+    await act(async () => { finish(); await gate })
+    expect(await screen.findByText('本轮已结束。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '请求停止' })).not.toBeInTheDocument()
   })
 
   it('lets the agent choose support mode and renders the real reply', async () => {
@@ -42,7 +64,7 @@ describe('chat page', () => {
     await user.type(screen.getByLabelText('给泊泊发送消息'), '我不知道先做什么')
     await user.click(screen.getByRole('button', { name: '发送' }))
     expect(await screen.findByText('我们先从最小的一步开始。')).toBeInTheDocument()
-    expect(api.chatStream).toHaveBeenCalledWith({ message: '我不知道先做什么' }, expect.any(Function))
+    expect(api.chatStream).toHaveBeenCalledWith({ message: '我不知道先做什么' }, expect.any(Function), expect.any(Function))
   })
 
   it('opens the conversation handed off by the page companion', async () => {
@@ -64,7 +86,7 @@ describe('chat page', () => {
     render(<MemoryRouter initialEntries={[{ pathname: '/chat', state: { draft: '今天只想说说', supportMode: 'listen' } }]}><ChatPage /></MemoryRouter>)
     expect(screen.getByRole('button', { name: '先听我说' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(screen.getByRole('button', { name: '发送' }))
-    expect(api.chatStream).toHaveBeenCalledWith({ message: '今天只想说说', support_mode: 'listen' }, expect.any(Function))
+    expect(api.chatStream).toHaveBeenCalledWith({ message: '今天只想说说', support_mode: 'listen' }, expect.any(Function), expect.any(Function))
     expect(await screen.findByRole('alert')).toHaveTextContent('预期的离线测试')
     expect(screen.getByLabelText('给泊泊发送消息')).toHaveValue('今天只想说说')
     expect(screen.queryByText('今天只想说说', { selector: '.chat-message p' })).not.toBeInTheDocument()
@@ -201,7 +223,7 @@ describe('chat page', () => {
     await user.click(screen.getByRole('button', { name: '发送' }))
 
     expect(api.uploadDocument).toHaveBeenCalledWith(file, '其他资料')
-    expect(api.chatStream).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('resume.pdf') }), expect.any(Function))
+    expect(api.chatStream).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('resume.pdf') }), expect.any(Function), expect.any(Function))
     expect(await screen.findByText('我会结合这份资料来看。')).toBeInTheDocument()
   })
 

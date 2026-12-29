@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
-import { workspaceApi, workspaceError, type JourneyWorkspace } from '../../data/journey-workspace-api'
+import { workspaceApi, workspaceError, type JourneyWorkspace, type DirectionOption } from '../../data/journey-workspace-api'
 import { useWorkspaceDraft } from '../../data/workspace-drafts'
 import { WorkspaceConversation } from './WorkspaceConversation'
 import './journey-workspace.css'
@@ -20,6 +20,12 @@ export function ActionWorkspace({ taskId }: { taskId: string }) {
 }
 
 function ActionEditor({ owner, workspace, onChange }: { owner: string; workspace: JourneyWorkspace; onChange: (value: JourneyWorkspace) => void }) {
+  const [directions, setDirections] = useState<DirectionOption[]>([])
+  useEffect(() => {
+    let active = true
+    void workspaceApi.directions().then(value => { if (active) setDirections(value.directions || []) }).catch(() => { if (active) setError('方向列表暂时无法读取，请重新打开工作区后重试。') })
+    return () => { active = false }
+  }, [workspace.id])
   const [draft, setDraft] = useWorkspaceDraft(owner, `notes:${workspace.id}`, { notes: workspace.notes, baseNotes: workspace.notes, version: workspace.version })
   const edited = JSON.stringify(draft.notes) !== JSON.stringify(draft.baseNotes)
   // Clean cached copies follow the server; edited copies keep their original CAS version.
@@ -60,5 +66,5 @@ function ActionEditor({ owner, workspace, onChange }: { owner: string; workspace
     <div className="jw-form-grid"><label>这次能投入的时间<input maxLength={4000} value={notes.budget || ''} onChange={e => setNotes({ ...notes, budget: e.target.value })} /></label><label>希望怎样支持你<input maxLength={4000} value={notes.support || ''} onChange={e => setNotes({ ...notes, support: e.target.value })} placeholder="陪我理清楚 / 帮我准备材料" /></label></div>
     <label>正在等什么<input maxLength={4000} value={notes.waiting || ''} onChange={e => setNotes({ ...notes, waiting: e.target.value })} /></label><small className="jw-muted">等待事项只作记录，不会自动催促他人或发送提醒。</small><div className="jw-inline-actions"><button className="jw-primary" type="submit">{busy ? '正在保存…' : '保存工作区'}</button><span className="jw-muted">{dirty ? '有未保存修改' : '已与服务器同步'}</span></div></fieldset>
     {saved && !dirty && <p role="status">工作区已保存。</p>}{error && <p role="alert" className="jw-error">{error}<button type="button" onClick={() => void refresh()}>读取最新版本（保留我的编辑）</button></p>}{latest && <details open><summary>服务器中的最新记录 · 请核对后再保存</summary><pre>{JSON.stringify(workspace.notes, null, 2)}</pre></details>}
-  </form><WorkspaceConversation owner={owner} workspace={workspace} onChange={onChange} blocked={dirty || busy} /></div></>
+  </form><WorkspaceConversation owner={owner} workspace={workspace} onChange={onChange} directions={directions} blocked={dirty || busy} /></div></>
 }

@@ -271,7 +271,7 @@ describe('Journey', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><JourneyPage /></MemoryRouter>)
     expect((await screen.findAllByText('完成岗位拆解')).length).toBeGreaterThan(0)
-    await user.click(screen.getByRole('button',{name:/日历/}))
+    await user.click(screen.getByRole('button',{name:'日历'}))
     expect(screen.getByRole('heading',{name:'2026 年 10 月'})).toBeInTheDocument()
     expect(screen.getByText('28').closest('.calendar-cell')).toHaveTextContent('完成岗位拆解')
     expect(screen.getByText('未安排具体日期')).toBeInTheDocument()
@@ -288,7 +288,7 @@ describe('Journey', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><JourneyPage /></MemoryRouter>)
 
-    await user.click(await screen.findByRole('button',{name:/调用其他 App/}))
+    await user.click(await screen.findByRole('button',{name:/同步到飞书日历/}))
     await user.click(screen.getByRole('button',{name:'生成预览'}))
 
     expect(fetchMock).toHaveBeenNthCalledWith(2,'/v1/me/actions/preview',expect.objectContaining({ method:'POST' }))

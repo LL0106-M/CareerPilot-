@@ -7,7 +7,7 @@ export function WorkspaceConversation({ workspace, owner, onChange, directions =
   workspace: JourneyWorkspace; owner: string; onChange: (value: JourneyWorkspace) => void
   directions?: DirectionOption[]; blocked?: boolean
 }) {
-  const [draft, setDraft] = useWorkspaceDraft(owner, `message:${workspace.id}`, { text: '', sources: false, requestId: '' })
+  const [draft, setDraft] = useWorkspaceDraft(owner, `message:${workspace.id}`, { text: '', sources: false, personal: false, requestId: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [extract, setExtract] = useState<WorkspaceTurn>()
@@ -32,12 +32,12 @@ export function WorkspaceConversation({ workspace, owner, onChange, directions =
     if (!retry) setDraft({ ...draft, requestId })
     setBusy(true); setError('')
     try {
-      const updated = await workspaceApi.send(workspace.id, { text, use_sources: useSources, expected_version: workspace.version, request_id: requestId })
+      const updated = await workspaceApi.send(workspace.id, { text, use_sources: useSources, use_personal_context: retry ? Boolean(retry.use_personal_context) : Boolean(draft.personal), expected_version: workspace.version, request_id: requestId })
       if (!live.current) return
       onChange(updated)
       const turn = updated.turns?.find(t => t.request_id === requestId)
       if (turn?.status === 'ready' || turn?.status === 'pending') {
-        if (!retry || draft.text.trim() === text) setDraft({ text: '', sources: draft.sources, requestId: '' })
+        if (!retry || draft.text.trim() === text) setDraft({ text: '', sources: draft.sources, personal: draft.personal, requestId: '' })
       } else setError('回复未完成，你的问题已保留，可以重试。')
     } catch (reason) { if (live.current) setError(workspaceError(reason)) }
     finally { if (live.current) setBusy(false) }
@@ -55,7 +55,7 @@ export function WorkspaceConversation({ workspace, owner, onChange, directions =
         {turn.status === 'ready' && <div className="jw-reply"><small>{workspace.kind === 'future' ? '假设情境中的未来自己 · AI 生成' : '泊泊 · 准备建议，尚未执行'}</small><p>{turn.response.reply}</p>
           {workspace.kind === 'future' && <Facets turn={turn} />}
           {!!turn.sources.length && <details><summary>本轮参考的资料（{turn.sources.length}）</summary>{turn.sources.map(source => <p className="jw-source" key={source.id}>{source.title || '已授权资料'}{source.private ? ' · 私有资料' : ' · 岗位资料'}{source.url && /^https?:\/\//i.test(source.url) && <a href={source.url} target="_blank" rel="noreferrer">查看来源</a>}</p>)}</details>}
-          {workspace.kind === 'future' && <button type="button" className="jw-text-button" onClick={() => setExtract(turn)}>留下这一点</button>}
+          <button type="button" className="jw-text-button" onClick={() => setExtract(turn)}>留下这一点</button>
         </div>}
         {turn.status === 'pending' && <p role="status">正在整理回复……离开后仍可回来查看。</p>}
         {turn.status === 'source_removed' && <p>引用资料已撤回，这段回复不再展示或进入后续上下文。</p>}
@@ -64,7 +64,9 @@ export function WorkspaceConversation({ workspace, owner, onChange, directions =
     </div>
     <form className="jw-composer" onSubmit={event => { event.preventDefault(); void send() }}>
       <label>{workspace.kind === 'future' ? '和未来聊聊' : '请泊泊帮我'}<textarea rows={3} maxLength={4000} disabled={busy || pending} value={draft.text} onChange={e => setDraft({ ...draft, text: e.target.value, requestId: '' })} placeholder={workspace.kind === 'future' ? '在这样的生活里，我最想了解……' : '我希望你根据已保存的材料帮我……'} /></label>
-      {workspace.direction_id && <label className="jw-checkbox"><input type="checkbox" disabled={busy || pending} checked={draft.sources} onChange={e => setDraft({ ...draft, sources: e.target.checked, requestId: '' })} />参考已授权岗位资料</label>}
+      {workspace.direction_id && <label className="jw-checkbox"><input type="checkbox" disabled={busy || pending} checked={draft.sources} onChange={e => setDraft({ ...draft, sources: e.target.checked, requestId: '' })} />参考已授权岗位资料（已有快照，不会自动联网刷新）</label>}
+      <label className="jw-checkbox"><input type="checkbox" disabled={busy || pending} checked={Boolean(draft.personal)} onChange={e => setDraft({ ...draft, personal: e.target.checked, requestId: '' })} />参考我的相关记忆与罗盘条目</label>
+      {draft.personal && <small>本轮会将相关个人背景提供给配置的 AI 服务；不会把未来想象写入真实记忆。</small>}
       <div className="jw-composer-footer"><small>发送后，本段对话{draft.sources ? '和已授权资料' : ''}会交给配置的 AI 服务。不会自动创建任务或执行外部操作。</small><button type="submit" className="jw-primary" disabled={busy || pending || blocked || !draft.text.trim()}>{busy || pending ? '正在回复…' : '发送'}</button></div>
       {blocked && <p className="jw-muted">工作区有未保存的修改，请先保存，再让泊泊参考。</p>}
       {error && <div role="alert" className="jw-error">{error}<button type="button" onClick={() => void refresh()}>读取最新对话（保留输入）</button></div>}

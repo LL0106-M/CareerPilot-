@@ -36,11 +36,12 @@ class WorkspaceTakeaways:
 
     def entry(self, owner, direction, kind, content, workspace, turn):
         identifier, stamp = f'entry-{uuid4().hex}', now()
+        source_kind = self.workspaces.row(owner, workspace)['kind'] + '_takeaway'
         self.db.execute('''INSERT INTO compass_entries
             (owner_id,id,direction_id,kind,content,confirmation,resolution,state,source_json,created_at,updated_at)
             VALUES (?,?,?,?,?,'confirmed',?,'active',?,?,?)''',
             (owner, identifier, direction, kind, content, 'open' if kind == 'question' else None,
-             json.dumps({'kind': 'future_takeaway', 'workspace_id': workspace, 'turn_id': turn,
+             json.dumps({'kind': source_kind, 'workspace_id': workspace, 'turn_id': turn,
                          'note': '用户确认的想法，不是已发生的经历'}, ensure_ascii=False), stamp, stamp))
         return identifier
 
@@ -113,9 +114,9 @@ class WorkspaceTakeaways:
                 self.db.execute('''INSERT INTO journey_tasks
                     (owner_id,id,title,due,state,related,why,journey_id,direction_id,journey_branch_id,
                      created_via,question_id,question_version,criteria_json,source_reference)
-                    VALUES (?,?,?,?,'准备开始',?,?,?,?,?,'future_workspace',?,1,?,?)''',
+                    VALUES (?,?,?,?,'准备开始',?,?,?,?,?,?,?,1,?,?)''',
                     (owner, task_id, draft.action, f'{draft.time_budget_minutes} 分钟', direction['label'], question,
-                     journey_id, direction['id'], branch_id, question_id,
+                     journey_id, direction['id'], branch_id, f"{self.workspaces.row(owner, item['workspace_id'])['kind']}_workspace", question_id,
                      json.dumps(draft.completion_criteria, ensure_ascii=False), f'workspace-takeaway:{identifier}'))
                 self.db.execute("UPDATE journey_workspace_takeaways SET status='confirmed',result_id=?,version=version+1 WHERE owner_id=? AND id=?",
                                 (task_id, owner, identifier))

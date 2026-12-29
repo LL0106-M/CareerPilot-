@@ -13,6 +13,7 @@ export interface WorkspaceTurn {
   text: string
   status: 'pending' | 'ready' | 'failed' | 'source_removed'
   use_sources: number
+  use_personal_context?: number
   response: Partial<WorkspaceReply>
   sources: Array<{ id: string; title?: string; url?: string; private?: boolean }>
   error?: string
@@ -50,7 +51,7 @@ export const workspaceApi = {
   get: (id: string) => request<JourneyWorkspace>(`${root}/${encodeURIComponent(id)}`),
   action: (task: string) => post<JourneyWorkspace>(`/actions/${encodeURIComponent(task)}`),
   notes: (id: string, notes: Record<string, string>, version: number) => request<JourneyWorkspace>(`${root}/${encodeURIComponent(id)}/notes`, { method: 'PATCH', body: JSON.stringify({ notes, expected_version: version }) }),
-  send: (id: string, input: { text: string; expected_version: number; request_id: string; use_sources: boolean }) => post<JourneyWorkspace>(`/${encodeURIComponent(id)}/turns`, input),
+  send: (id: string, input: { text: string; expected_version: number; request_id: string; use_sources: boolean; use_personal_context?: boolean }) => post<JourneyWorkspace>(`/${encodeURIComponent(id)}/turns`, input),
   takeaway: (id: string, input: TakeawayInput) => post<{ id: string; kind: string }>(`/${encodeURIComponent(id)}/takeaways`, input),
   drafts: () => request<JourneyActionDraft[]>(root + '/drafts'),
   confirm: (id: string, input: { action: string; question: string; time_budget_minutes: number; completion_criteria: string[]; expected_version: number; request_id: string }) => post<{ id: string }>(`/drafts/${encodeURIComponent(id)}/confirm`, input),

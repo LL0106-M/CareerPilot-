@@ -48,6 +48,20 @@ def test_revoked_grant_is_immediately_unusable(tmp_path) -> None:
         store.close()
 
 
+def test_repeated_identical_grant_is_idempotent_and_revokes_once(tmp_path) -> None:
+    store = SqliteActionStore(tmp_path / 'grants.db')
+    args = dict(owner_id='alice', provider_id='feishu', capabilities=['calendar.create'], purpose='schedule')
+    first = store.grant(**args)
+    again = store.grant(**args)
+    other = store.grant(**{**args, 'capabilities': ['document.create']})
+    assert again.id == first.id
+    assert store.revoke('alice', again.id, 'feishu')
+    assert store.find_active_grant('alice', 'feishu', 'calendar.create') is None
+    assert store.find_active_grant('alice', 'feishu', 'document.create').id == other.id
+    assert store.grant(**args).id != first.id
+    store.close()
+
+
 def test_store_creates_default_parent_directory(tmp_path) -> None:
     path = tmp_path / "nested" / "actions" / "careerpilot.db"
 

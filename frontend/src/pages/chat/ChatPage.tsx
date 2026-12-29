@@ -33,6 +33,25 @@ export function ChatPage() {
   const [contextStatus, setContextStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE])
   const [sending, setSending] = useState(false)
+  const [runId, setRunId] = useState<string>()
+  const [runStatus, setRunStatus] = useState('')
+  const [cancelling, setCancelling] = useState(false)
+  useEffect(() => {
+    if (!runId || !sending) return
+    let active = true
+    const read = () => void api.getRun(runId).then(run => {
+      if (active) setRunStatus(run.cancellation_requested ? '已请求停止，正在等待安全退出…' : `正在${({ understand: '理解问题', plan: '整理计划', execute: '准备回复', verify: '核对结果', learn: '保存结果' } as Record<string, string>)[run.stage] || '处理'} · 第 ${run.step} 步`)
+    }).catch(() => { if (active) setRunStatus('回复仍在处理中，暂时无法读取详细进度。') })
+    read()
+    const timer = window.setInterval(read, 2000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [runId, sending])
+  async function cancelRun() {
+    if (!runId || cancelling) return
+    setCancelling(true)
+    try { await api.cancelRun(runId); setRunStatus('已请求停止，正在等待安全退出…') }
+    catch { setRunStatus('停止请求未确认，任务可能已经结束，请稍后重试。'); setCancelling(false) }
+  }
   const [error, setError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
@@ -128,6 +147,7 @@ export function ChatPage() {
     setInput('')
     setError('')
     setSending(true)
+    setRunId(undefined); setRunStatus('正在准备…'); setCancelling(false)
     try {
       const uploaded = files.length > 0
         ? await Promise.all(files.map((file) => api.uploadDocument(file, '其他资料')))
@@ -143,6 +163,7 @@ export function ChatPage() {
             ? { ...item, content: item.content + delta }
             : item
         ))),
+        setRunId,
       )
       setConversationId(response.conversation_id)
       saveCompanionConversationId(response.conversation_id)
@@ -162,6 +183,7 @@ export function ChatPage() {
       setInput(text)
     } finally {
       setSending(false)
+      setRunId(undefined)
     }
   }
 
@@ -244,6 +266,7 @@ export function ChatPage() {
           {files.length > 0 && <div className="file-chips">{files.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}<button type="button" aria-label={`移除附件${file.name}`} disabled={sending} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}>×</button></span>)}</div>}
           <textarea aria-label="给泊泊发送消息" rows={2} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} placeholder="写下一点想法，或者告诉我你现在的感受……" />
           <div className="composer-tools"><label className="attach-button"><Paperclip /> 附件<input type="file" multiple disabled={sending} accept=".pdf,.docx,.txt,.md" onChange={(event) => setFiles(Array.from(event.target.files || []))} /></label><span>Enter 发送 · Shift + Enter 换行</span><button type="button" aria-label="发送" onClick={() => void send()} disabled={!input.trim() || sending}><PaperPlaneTilt weight="fill" /></button></div>
+          {sending && <div role="status">{runStatus}{runId && <button type="button" disabled={cancelling} onClick={() => void cancelRun()}>{cancelling ? '等待停止' : '请求停止'}</button>}</div>}
           {error && <div className="chat-error" role="alert">{error}</div>}
         </div>
       </div>

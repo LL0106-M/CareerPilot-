@@ -70,9 +70,10 @@ class ChatResult:
 
 @dataclass(frozen=True, slots=True)
 class ChatStreamEvent:
-    type: Literal["delta", "completed"]
+    type: Literal["started", "delta", "completed"]
     text: str = ""
     result: ChatResult | None = None
+    run_id: str | None = None
 
 
 class AgentService:
@@ -143,6 +144,8 @@ class AgentService:
                 objective=command.message,
             )
         try:
+            yield ChatStreamEvent(type='started', run_id=run_id)
+            await self._raise_if_cancelled(run_id)
             await self._transition(run_id, AgentStage.UNDERSTAND)
             context = await self._context_compiler.compile(
                 ContextRequest(
@@ -230,6 +233,7 @@ class AgentService:
                 )
                 if agent_response.reply:
                     yield ChatStreamEvent(type="delta", text=agent_response.reply)
+            await self._raise_if_cancelled(run_id)
             verification = self._verifier.verify(agent_response, plan)
             await self._transition(
                 run_id,

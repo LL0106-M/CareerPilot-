@@ -8,7 +8,9 @@ import { AppShell } from './AppShell'
 
 describe('AppShell account menu', () => {
   it('preserves the original 3D background behind the simplified workspace', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'a1', username: '泊泊用户', email: 'pilot@example.com' }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
+      String(input) === '/v1/auth/me' ? { id: 'a1', username: '泊泊用户', email: 'pilot@example.com' } : { items: [] },
+    ), { status: 200, headers: { 'Content-Type': 'application/json' } })))
 
     const { container } = render(<MemoryRouter><AuthProvider><AppShell><div>内容</div></AppShell></AuthProvider></MemoryRouter>)
 
@@ -19,9 +21,10 @@ describe('AppShell account menu', () => {
   })
 
   it('shows the signed-in username and logs out from the top-right menu', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'a1', username: '泊泊用户', email: 'pilot@example.com' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'ok' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
+      String(input) === '/v1/auth/me' ? { id: 'a1', username: '泊泊用户', email: 'pilot@example.com' }
+        : String(input) === '/v1/me/reminders' ? { items: [] } : { status: 'ok' },
+    ), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
 
