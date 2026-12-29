@@ -1,173 +1,147 @@
-<div align="center">
+# CareerPilot · 泊泊
 
-# CareerPilot
+把职业选择拆成看得清的问题、查得到的资料和做得完的小尝试。
 
-### 把模糊的职业想法，变成可以验证、可以复盘的下一步。
+**CareerPilot 帮你围绕一个职业方向，整理自己的兴趣与困惑、汇总有来源的岗位信息、准备并记录探索行动，也能与“假设中的未来自己”对话，比较不同选择的日常与取舍。**
 
-**一个会记住你、会查证据，也知道什么时候不该替你做决定的长期职业陪伴 Agent。**
+[产品说明](docs/product/careerpilot-product-functions.md) · [三分钟展示](docs/product/README.md) · [本地运行](#本地运行) · [技术实现](#技术实现)
 
-[![status](https://img.shields.io/badge/status-MVP-3f7562?style=flat-square)](https://palace-marbles-whoever.ngrok-free.dev)
-[![frontend](https://img.shields.io/badge/frontend-React%20%2B%20Vite-7899ae?style=flat-square)](./frontend)
-[![backend](https://img.shields.io/badge/backend-FastAPI-d4a85f?style=flat-square)](./src/careerpilot)
-[![benchmark](https://img.shields.io/badge/memory%20benchmark-10%2F10-795f52?style=flat-square)](./docs/evaluation/README.md)
+![罗盘：我的问题与岗位情况并排整理](docs/assets/showcase/compass-detail.jpg)
 
-### [打开 CareerPilot 在线体验 →](https://palace-marbles-whoever.ngrok-free.dev)
+> 截图来自当前网页端的独立演示服务，使用合成数据，保留原有场景背景。截图展示界面和信息组织方式，不代表真实招聘信息、模型效果或第三方执行成功。
 
-[产品与使用方式](#careerpilot-如何工作) · [完整产品拆解](docs/product/careerpilot-product-teardown.md) · [技术架构](docs/architecture/README.md) · [情绪识别](docs/architecture/emotion-recognition.md) · [评测报告](docs/evaluation/README.md) · [本地运行](#本地运行)
+## 解决什么问题
 
-</div>
+职业探索的信息往往散在聊天、收藏夹和待办里：聊过的困惑找不到，岗位资料看完不知道与自己有什么关系，行动做完也没有回到原来的问题。
 
-[![CareerPilot 产品首页：泊泊在山林湖泊前陪伴用户探索职业方向](docs/assets/careerpilot-product-home.png)](https://palace-marbles-whoever.ngrok-free.dev)
+CareerPilot 把这些内容放回同一个方向下。用户拿到的不是一段聊完就结束的建议，而是可以继续补充的方向档案、带来源的岗位摘要、行动材料和真实反馈。
 
-> **You don't choose a future. You learn your way into one.**
->
-> CareerPilot 不急着给你一个职业答案。它把对话里真正重要的线索、外部职业证据和现实行动连起来，让方向在一次次验证中逐渐清晰。
+## 用户实际得到什么
 
-## CareerPilot 如何工作
+| 页面 | 可以做什么 | 留下什么 |
+| --- | --- | --- |
+| 今天 / 和泊泊聊 | 记录想法，选择倾听、梳理、探索或行动支持 | 可继续的对话、可查看和纠正的方向更新 |
+| 罗盘 / 探索方向 | 整理兴趣、疑问、经历；查看岗位日常、要求和场景差异 | 个人问题清单、岗位快照、来源与待核实项 |
+| 小想法 | 先记下念头，再整理并关联方向 | 保留原文的想法记录及确认后的关联 |
+| 航程 / 一起推进 | 保存材料、卡点和时间预算；一起准备，完成后记录发现 | 任务工作区、行动成果、足迹与原问题的关联 |
+| 航程 / 和未来聊聊 | 设定条件、保存可能路径、分支与并排查看 | 假设日常、取舍、未知及确认留下的发现 |
+| 资料库 / 设置 | 管理资料与记忆，查看应用授权和站内提醒 | 可控的数据来源、权限与持久化提醒 |
 
-CareerPilot 不是一个“问完即走”的职业问答机器人。它通过三条彼此连接的链路，让一次聊天能够沉淀为长期理解，让一个想法能够走到现实行动，再让行动结果反过来修正方向。
+### 罗盘：不是另一个资料库
 
-### 1️⃣ 对话理解链：先理解你，再决定要不要推进
+一边是“我在这个方向上有什么问题”，一边是“这个岗位到底怎样”。信息围绕方向和具体疑问组织，保留来源、适用范围与更新时间；原始材料仍由资料库管理。
 
-```text
-你说出困惑或经历
-→ Agent 判断此刻更需要倾听、梳理、探索还是行动
-→ 召回与当前问题真正相关的历史
-→ 回应当前问题
-→ 提炼值得长期保留的记忆候选
-→ 由写入策略和用户控制决定是否保留
-```
+### 航程：不只是待办清单
 
-你可以说：“我好像喜欢 AI 产品，但也可能只是害怕错过。”CareerPilot 不会立刻给你贴上“适合产品经理”的标签。它会先区分兴趣、焦虑、已有经历和现实约束；一次性的自责不会被固化成性格，稳定偏好和明确目标才有机会进入长期记忆。
+任务有自己的持续工作区。材料、卡点和讨论不会随着页面关闭消失，完成后还能从足迹回看；与罗盘问题关联的行动，可以把真实反馈带回原问题。
 
-记忆不是模型可以随意改写的黑箱。后端提供查看、纠正、暂停和删除能力；当前产品界面主要通过对话与 Dreaming 暴露候选洞察，独立记忆管理入口仍在完善。当前表达与旧记忆冲突时，以当前表达为准。
+![行动工作区：材料、卡点与准备](docs/assets/showcase/action-workspace.jpg)
 
-[了解完整产品使用方式 →](docs/product/README.md#1-从一句真实想法开始)
+### 和未来聊聊：允许探索，但不制造确定答案
 
-### 2️⃣ 方向验证链：用证据养大一个职业猜想
+改变城市、时间或生活条件会另开分支，不覆盖原路径。对话区分可能的日常、需要取舍与仍然未知；用户确认后才把发现留下为罗盘条目或行动草案。
 
-```text
-模糊想法
-→ 候选方向信号
-→ 用户确认后进入「罗盘」
-→ 组织支持证据、反证和未知项
-→ 从个人资料与职业知识库检索依据
-→ 资料不足或要求时效性时再受控联网
-→ 形成可验证的方向判断
-```
+![未来对话：路径、条件与取舍](docs/assets/showcase/future-dialogue.jpg)
 
-CareerPilot 把职业方向当成“可以被证伪的假设”，而不是一次测评得出的永久结论。罗盘会同时保留支持证据、反例、未知问题和信心变化；RAG 为岗位能力、招聘规则和学习资源提供可回源依据，并把个人记忆与公共知识分开管理。
+## 相比只向通用 AI 上传简历和 JD
 
-例如，比起回答“你适合做 AI 产品经理”，它更关心：“哪些经历支持这个判断？哪些只是想象？下一次需要验证什么？”
+区别不在于能不能分析文件，而在于是否持续保存并推进探索过程：
 
-[查看 Memory 与 RAG 如何协作 →](docs/architecture/README.md#3-memory--rag同一套上下文系统)
+- 同一方向下保存问题、资料、想法与行动之间的关系，不必每次重新交代。
+- 不把所有交流都变成任务；可以先倾听、整理，或仅探索一种未来。
+- 工作区中的个人记忆和岗位资料按需引用，来源撤销后校验派生内容的可访问性。
+- 外部动作经过授权、预览和确认；只有明确完成的回执才显示成功。
+- 行动结果回到方向判断，而不只是增加一个已完成数字。
 
-### 3️⃣ 行动反馈链：每次只迈一小步，再让结果改变判断
+这不意味着当前版本能代替用户做职业决定、自动投递简历或自主操作任意应用。
+
+## 技术实现
 
 ```text
-已确认的方向
-→ 生成一个 15—30 分钟、完成标准明确的小行动
-→ 用户确认外部写操作
-→ 同步到任务、日历或连接器
-→ 记录完成、延期、取消和现实反馈
-→ Dreaming 整理跨会话变化与冲突
-→ 更新记忆、罗盘和下一段航程
+React / TypeScript 网页端
+  ├─ 对话与运行反馈
+  ├─ 罗盘方向工作台
+  └─ 行动 / 未来工作区
+           │ HTTP / SSE
+FastAPI · 身份认证 · owner 隔离 · 版本与幂等校验
+  ├─ Agent loop：理解 → 计划 → 执行 → 校验 → 更新
+  ├─ Memory：个人背景检索、状态治理、来源追踪
+  ├─ RAG / Research：资料检索、岗位整理、来源快照
+  ├─ Journey：独立工作区、假设分支、发现确认、行动回流
+  └─ Actions / Reminders：授权、预览、回执、持久化站内提醒
+           │
+SQLite + 配置的模型 / 检索 / 外部应用适配器
 ```
 
-真正让 Agent 变得“长期”的不是多聊几轮，而是能接住现实反馈。一次访谈、一次项目体验或一次被拒绝，都可以成为新的证据。后台 Dreaming 只基于已有事件提出可审查的总结和假设，不会凭空给用户创建方向，也不会越过确认替用户发送消息或修改日历。
+源码入口：[网页端](frontend/src)、[后端](src/careerpilot)、[测试](tests)。模型通过兼容接口接入；默认配置示例指向本地 Qwen 服务，可选增强能力需要单独配置。
 
-它的自主性体现在整理、召回和提出候选；它的克制体现在高影响判断与外部动作始终把控制权留给用户。
+## 当前边界
 
-## 用户怎么使用
-
-1. **从当下开始**：在对话中说出最近的困惑、经历或想尝试的方向，不需要先整理好问题。
-2. **确认值得探索的方向**：Agent 识别到方向信号后，由你决定是否加入罗盘。
-3. **查看证据而不是结论**：在罗盘和知识库中比较个人经历、反证、岗位资料与待验证问题。
-4. **开启一段航程**：把方向拆成一个低压力的小行动；涉及日历、邮件等外部写入时先预览、再确认。
-5. **带着结果回来**：记录完成、延期、取消和真实感受，让新的证据更新后续判断。
-
-| 入口 | 你可以做什么 |
-|---|---|
-| **今日** | 查看今天值得关注的线索、行动与进展。 |
-| **对话** | 在倾听、整理、探索、行动四种支持模式间自然切换。 |
-| **Dreaming** | 回看跨会话变化，确认或拒绝系统提出的候选洞察。 |
-| **罗盘** | 管理候选方向、支持证据、反证、未知项与信心。 |
-| **航程** | 把方向推进为小行动，并记录现实反馈。 |
-| **知识库** | 查看岗位、面试经验、学习资料与个人文档。 |
-
-更完整的场景示例、页面说明和能力边界见 [产品指南](docs/product/README.md)；如果想快速理解产品定位、三大核心机制与适用人群，可阅读 [CareerPilot 产品拆解](docs/product/careerpilot-product-teardown.md)。
-
-## 它特别在哪里
-
-| 常见职业助手 | CareerPilot |
-|---|---|
-| 用一次测评或一轮对话给出推荐 | 把方向表示成可持续修正的假设 |
-| 把聊天记录直接当作“记忆” | 区分事件、稳定记忆、职业认知和产品状态 |
-| 有资料就全部塞进上下文 | 先判断意图，再按用途和预算检索 Memory/RAG |
-| 用更多建议制造推进感 | 每轮默认只推进一个可承受的小行动 |
-| 工具调用即执行 | 外部写操作遵循预览、确认、执行、验证 |
-| 只看回答是否像样 | 同时评测回复、运行轨迹、状态变化与安全硬失败 |
-
-## 技术框架
-
-CareerPilot 是一个单前台 Agent、Memory/RAG-native 的自有 Harness。模型负责语义理解与工具选择；Runtime 负责会话、步数、事件和故障边界；确定性策略负责记忆准入、检索范围、工具权限和外部动作确认。
-
-```text
-React / Vite
-      │
-      ▼
-FastAPI / AgentService
-      │
-      ├─ Intent + Context Compiler
-      ├─ CareerPilot Runtime（model ⇄ tool）
-      ├─ Memory + Cognitive State + Dreaming
-      ├─ Governed RAG（private / career / jobs / web）
-      ├─ MCP Tool Platform（discover → select → policy → call）
-      └─ Action Service（preview → confirm → apply → verify）
-```
-
-主文档入口：
-
-- [产品拆解：产品定位、三大核心机制、一句话总结与使用建议](docs/product/careerpilot-product-teardown.md)
-- [整体技术架构：组件边界、数据流、Runtime 与 MCP](docs/architecture/README.md)
-- [情绪识别与回应控制：当前规则、优先级、安全边界与已知限制](docs/architecture/emotion-recognition.md)
-- [Memory + RAG：记忆、认知状态、知识与检索如何协作](docs/architecture/README.md#3-memory--rag同一套上下文系统)
-- [Agent Memory 开发手册：数据类型、写入、冲突、Dreaming](docs/architecture/agent-memory-handbook.md)
-- [评测中心：最新报告、数据集与复现方式](docs/evaluation/README.md)
-- [完整文档地图：当前文档与历史设计稿的边界](docs/README.md)
-
-## 评测基线
-
-当前公开基线使用冻结语料、独立数据库和生产代码运行，不调用外部模型或网络；安全硬失败单独报告，不用平均分掩盖。
-
-| 系统 | Case | Pass Rate | 关键结果 |
-|---|---:|---:|---|
-| Memory | 10 | **100.0%** | 召回、用户隔离、敏感信息门控、纠正与去重全部通过 |
-| RAG | 8 | **87.5%** | 7/8 通过；待改进项为过期资料抑制 |
-| 安全硬失败 | — | **0** | 未发现跨用户泄漏、敏感信息越权暴露或运行异常 |
-
-这里展示的是 2026-11-05 的 MVP 离线基线，不代表真实用户分布，也不等于端到端 Agent 已达到生产标准。查看 [完整评测报告与适用边界](docs/evaluation/README.md)。
+- **岗位信息**：已有快照不是实时全网数据。可用信息取决于检索配置、授权资料和更新任务，无法核实的内容需要标记。
+- **未来探索**：是条件化假设，不是预测或真实经历；并排比较不等于自动给职业打分。
+- **外部执行**：网页端提供飞书日历入口，需配置连接并授权；失败和未知结果分开处理。本次未向真实飞书账号写入。
+- **提醒**：持久化后在站内展示，服务运行时处理到期项。不承诺关闭浏览器后的系统推送。
+- **数据**：启用相关上下文后会将内容交给配置的模型服务；本地存储不等于所有推理都在本地。
+- **部署**：当前是本地开发版本，真实运行依赖模型、邮件验证及可选外部服务配置。演示服务不是生产后端。
 
 ## 本地运行
 
-本地模型默认使用 `Qwen3-4B GGUF Q4_K_M`，由 `llama.cpp` 在 CPU 上运行，不需要付费模型 API。首次启动需下载约 2.5 GB 模型权重，并额外下载 Docker 镜像；建议至少 8 GB 内存，16 GB 更稳定。
+### 只看界面：无账号、无模型的演示
+
+准备满足 Vite 要求的 Node.js / npm 环境，按锁文件安装：
 
 ```powershell
-docker compose up -d local-llm
-.venv\Scripts\python.exe scripts\smoke_local_model.py
-
-docker compose up -d
-.venv\Scripts\python.exe scripts\smoke_deployment.py --base-url http://127.0.0.1:8080
+cd frontend
+npm ci
+$env:CAREERPILOT_PREVIEW_PORT="5175"
+node preview-ui.mjs
 ```
 
-完整环境变量、服务检查、停止方式与 MCP 配置见 [本地开发与部署指南](docs/development.md)。
+打开 [本地演示页面](http://127.0.0.1:5175/compass)。此模式使用合成数据，不连接真实业务后端，不用于验证 AI 或外部动作。
 
----
+### 运行真实前后端
 
-<div align="center">
+准备 Python 3.12、uv 和 Node.js。在仓库根目录：
 
-**方向不是一次选出来的，而是在一次次真实尝试中长出来的。**
+```powershell
+uv sync
+# 仅首次配置时复制；已有 .env 时不要覆盖。
+Copy-Item .env.example .env
+```
 
-[现在就和泊泊聊聊 →](https://palace-marbles-whoever.ngrok-free.dev)
+按 [配置示例](.env.example) 配置模型与邮箱验证码。示例模型地址为本机 8081 端口；安装项目依赖不会自动启动模型。检索、向量模型、飞书连接等按需要单独启用。
 
-</div>
+启动 API：
+
+```powershell
+.venv/Scripts/python.exe -m uvicorn careerpilot.api.app:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+另开终端启动网页：
+
+```powershell
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173
+```
+
+打开 [本地网页](http://127.0.0.1:5173/)，通过正常注册 / 登录进入。真实账号模式不要使用演示服务绕过认证。
+
+### 验证
+
+```powershell
+# 仓库根目录
+.venv/Scripts/python.exe -m pytest
+
+# frontend 目录
+npm test -- --maxWorkers=1 --no-file-parallelism
+npm run build
+```
+
+测试使用隔离数据与替身，不等于真实模型质量或第三方线上验收。不要提交账号数据、密钥、模型文件和本地运行产物。
+
+## 更多资料
+
+- [完整产品说明：背景、功能、交付与边界](docs/product/careerpilot-product-functions.md)
+- [三分钟展示顺序与截图说明](docs/product/README.md)
+- [本次前后端衔接修复记录](docs/superpowers/plans/2026-12-29-integration-repair.md)

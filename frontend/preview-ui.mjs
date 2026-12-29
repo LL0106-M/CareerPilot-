@@ -3,6 +3,7 @@
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createCompassPreview } from './preview-compass-workspace.mjs'
+import { showcaseData } from './preview-showcase.mjs'
 
 const compassPreview = createCompassPreview()
 
@@ -20,6 +21,8 @@ const server = await createServer({
       let body = ''
       for await (const chunk of req) body += chunk
       const input = body ? JSON.parse(body) : {}
+      const showcase = req.method === 'GET' || path === '/journey-workspaces/actions/preview-task' ? showcaseData(path) : undefined
+      if (showcase !== undefined) { res.end(JSON.stringify(showcase)); return }
       const workspaceData = compassPreview(path, req.method, input, new URLSearchParams(req.url?.split('?')[1] || ''))
       if (workspaceData !== undefined) { res.end(JSON.stringify(workspaceData)); return }
       let data
@@ -43,7 +46,7 @@ const server = await createServer({
       res.end(JSON.stringify(data))
     })
   }}],
-  server: { host: '127.0.0.1', port: 5174, strictPort: true },
+  server: { host: '127.0.0.1', port: Number(process.env.CAREERPILOT_PREVIEW_PORT || 5174), strictPort: true },
 })
 await server.listen()
 server.printUrls()
