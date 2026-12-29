@@ -26,7 +26,7 @@ describe('CareerPilot app shell', () => {
     )
 
     expect((await screen.findAllByRole('img', { name: 'CareerPilot' })).length).toBeGreaterThan(0)
-    for (const label of ['首页', '对话', '罗盘', '航程', '知识库']) {
+    for (const label of ['今天', '和泊泊聊', '探索方向', '我的行动', '资料库']) {
       expect(screen.getByRole('link', { name: label })).toBeInTheDocument()
     }
     expect(screen.queryByRole('link', { name: '记忆' })).not.toBeInTheDocument()

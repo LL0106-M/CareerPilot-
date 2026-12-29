@@ -93,7 +93,12 @@ export interface JourneyItem {
   reminder_minutes?: number | null
   meeting_url?: string | null
   notes?: string | null
-  created_via?: 'manual' | 'chat' | 'journey'
+  created_via?: 'manual' | 'chat' | 'journey' | 'compass_question'
+  question_id?: string | null
+  question_version?: number
+  version?: number
+  criteria?: string[]
+  stance?: 'continue' | 'concern' | 'undecided'
   journey_id?: string | null
   direction_id?: string | null
   step_kind?: 'role_profile' | 'interview_archive' | 'learning_resource' | null

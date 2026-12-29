@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  --font-ui: Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --brand-pine: #3f7562;
   --brand-mint: #68a88e;
   --brand-mint-light: #e1eee8;

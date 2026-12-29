@@ -10,10 +10,13 @@ export interface Account {
 export interface ChatRequest {
   message: string
   conversation_id?: string
+  support_mode?: 'listen' | 'organize' | 'explore' | 'act'
   page_context?: {
     page: string
     label: string
     path: string
+    entity_id?: string
+    selected_content?: string
   }
 }
 
@@ -34,6 +37,19 @@ export interface ChatResponse {
   citation_warnings: string[]
   direction_signal?: DirectionSignal
   compass_update_batch?: CompassUpdateBatch
+  compass_record?: CompassRecord
+}
+
+export interface CompassRecord {
+  id: string
+  direction_id?: string | null
+  direction_label?: string | null
+  conversation_id: string
+  source_turn_id: string
+  kind: 'concern' | 'research' | 'decision' | 'note'
+  content: string
+  assistant_context: string
+  created_at: string
 }
 
 export interface CompassUpdateItem {
@@ -219,6 +235,7 @@ export interface KnowledgeCollectionJob {
   query: string
   status: 'queued' | 'collecting' | 'completed' | 'partial' | 'failed'
   attempts: number
+  last_error?: string | null
 }
 
 export interface DirectionJourneyStart {
@@ -226,6 +243,153 @@ export interface DirectionJourneyStart {
   tasks: JourneyItem[]
   branches?: JourneyBranch[]
   collection_jobs: KnowledgeCollectionJob[]
+}
+
+export interface CompassDirection extends DashboardDirection {
+  branch_count: number
+  support_count: number
+  counter_count: number
+  unknown_count: number
+  summary: Partial<DirectionSummary>
+  branches: DirectionBranch[]
+}
+
+export interface CompassHomeResponse {
+  mode: 'empty' | 'single_direction' | 'multiple_directions'
+  directions: CompassDirection[]
+  focus_question: string
+  recent_ideas: DashboardIdea[]
+  pending_return_count: number
+  records: CompassRecord[]
+}
+
+export interface WorkspaceDirection extends DashboardDirection {
+  version: number
+  context: { organization_type?: string; industry?: string; business_line?: string }
+  created_at: string
+  updated_at: string
+}
+export type EntryKind = 'interest' | 'question' | 'concern' | 'experience' | 'constraint'
+export interface CompassEntry {
+  id: string; direction_id: string; kind: EntryKind; content: string
+  confirmation: 'confirmed' | 'pending'; resolution: 'open' | 'referenced' | 'resolved' | null
+  state: 'active' | 'paused' | 'archived'; version: number
+  source: { kind: 'manual' | 'exploration'; reference: string | null }
+  created_at: string; updated_at: string
+}
+export interface IdeaDirectionLink {
+  direction_id: string; direction_label: string; direction_status: WorkspaceDirection['status']
+  state: 'active' | 'removed'; version: number
+}
+export interface WorkspaceIdea {
+  id: string; title: string; raw_text: string; stage: string; authorization: string
+  memory_status: string; version: number; created_at: string; updated_at: string
+  links: IdeaDirectionLink[]
+}
+export type IdeaFilter = 'unlinked' | 'linked' | 'archived'
+export interface RoleTarget {
+  target_id: string; company: string; business: string; role: string; location: string; document_count: number
+}
+export interface CompassWorkspace {
+  direction: WorkspaceDirection
+  entries: { status: 'ready' | 'error'; items: CompassEntry[] }
+  linked_ideas: { status: 'ready' | 'error'; items: (WorkspaceIdea | { id: string; availability: 'removed' })[] }
+  role_info: { status: 'ready' | 'error'; items: RoleTarget[] }
+  section_errors: Record<string, string>
+  role_research?: RoleResearchResult
+  action_facts?: { status: 'ready' | 'error'; items: ActionFact[] }
+}
+export interface RoleSource { id: string; title?: string; url?: string; excerpt?: string; source_kind?: string; access_level?: string; availability?: string }
+export interface RoleFragment { id: string; theme: string; content: string; scope: string; source_refs: string[]; question_ids: string[]; needs_verification: boolean; conflict_group?: string | null }
+export interface RoleResearchResult {
+  job: { status: 'queued' | 'collecting' | 'completed' | 'partial' | 'failed'; last_error?: string | null } | null
+  snapshot: { id: string; created_at: string; content: { sources: RoleSource[]; fragments: RoleFragment[]; source_removed?: boolean } } | null
+}
+export interface IdeaSuggestion { id: string; title: string; reason: string; idea_ids: string[]; direction_ids: string[]; question: string; decision: string | null }
+export interface SuggestionBatch { id: string; version: number; status: string; suggestions: IdeaSuggestion[] }
+export interface QuestionDraft { action: string; time_budget_minutes: number; completion_criteria: string[]; question_version: number; model_status: string }
+export interface ActionFact { id: string; content: string; question_id?: string; question?: string; stance: 'continue' | 'concern' | 'undecided'; source_reference: string }
+export interface DirectionInput { label: string; reason: string; context: WorkspaceDirection['context'] }
+
+export interface CompassEvidence {
+  id: string
+  direction_id: string
+  branch_id?: string | null
+  kind: string
+  content: string
+  status: 'supporting' | 'counter' | 'unknown'
+  source_kind: string
+  source_quote?: string | null
+}
+
+export type RequirementStatus = 'supported' | 'related' | 'unprovided' | 'conflict'
+
+export interface CompassJobDocument {
+  id: string
+  title: string
+  url: string
+  text: string
+  created_at: string
+  origin: 'user_provided'
+  summary?: string
+  business_summary?: string
+  responsibilities: string[]
+  requirements: string[]
+  location?: string
+  experience?: string
+  department?: string
+  salary?: string
+}
+
+export interface CompassRequirement {
+  id: string
+  document_id: string
+  text: string
+  assessment: { status: RequirementStatus; evidence: string; source: 'user_assessment'; updated_at?: string | null }
+}
+
+export interface CompassDossier {
+  target_id: string
+  documents: CompassJobDocument[]
+  requirements: CompassRequirement[]
+  assessment_summary: Record<RequirementStatus, number>
+}
+
+export interface CompassDirectionDetail {
+  direction: DashboardDirection
+  branches: DirectionBranch[]
+  evidence: CompassEvidence[]
+  evidence_summary: { supporting: number; counter: number; unknown: number }
+  open_questions: string[]
+  collection_jobs: KnowledgeCollectionJob[]
+  recent_journey?: DashboardJourney | null
+  source: { kind: string; quote: string; reason: string }
+  records: CompassRecord[]
+  dossiers?: CompassDossier[]
+  job_sources: Array<{
+    id: string
+    branch_id?: string | null
+    target_ids?: string[]
+    title: string
+    publisher: string
+    url: string
+    excerpt: string
+    summary?: string
+    responsibilities?: string[]
+    requirements?: string[]
+    location?: string
+    experience?: string
+    department?: string
+    updated_at: string
+    match_type: 'exact_target' | 'same_company' | 'candidate_target'
+  }>
+}
+
+export interface DirectionJourneyDraft {
+  question: string
+  action: string
+  time_budget_minutes: number
+  completion_criteria: string[]
 }
 
 export interface FuturePath {
@@ -460,7 +624,7 @@ async function responseError(response: Response, path: string): Promise<ApiError
   return new ApiError(response.status, message)
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   let response: Response
@@ -582,6 +746,68 @@ export const api = {
   getDashboard() {
     return request<DashboardResponse>('/v1/me/dashboard')
   },
+  getCompass() {
+    return request<CompassHomeResponse>('/v1/me/compass')
+  },
+  getCompassWorkspaceIndex() { return request<{ directions: WorkspaceDirection[] }>('/v1/me/compass/workspace') },
+  getRoleResearch(id: string) { return request<RoleResearchResult>(`/v1/me/compass/directions/${encodeURIComponent(id)}/research`) },
+  researchRole(id: string, input: { expected_version: number; request_id: string; question_id?: string }) { return request<RoleResearchResult>(`/v1/me/compass/directions/${encodeURIComponent(id)}/research`, { method: 'POST', body: JSON.stringify(input) }) },
+  suggestIdeas(idea_ids: string[], request_id: string) { return request<SuggestionBatch>('/v1/me/compass/idea-suggestions', { method: 'POST', body: JSON.stringify({ idea_ids, request_id }) }) },
+  getIdeaSuggestions() { return request<SuggestionBatch | null>('/v1/me/compass/idea-suggestions') },
+  getIdeaSuggestionBatch(batchId: string) { return request<SuggestionBatch>(`/v1/me/compass/idea-suggestions/${encodeURIComponent(batchId)}`) },
+  decideIdea(batchId: string, suggestionId: string, input: { decision: string; expected_version: number; request_id: string; direction_id?: string; content?: string }) { return request<SuggestionBatch>(`/v1/me/compass/idea-suggestions/${encodeURIComponent(batchId)}/${encodeURIComponent(suggestionId)}/decision`, { method: 'POST', body: JSON.stringify(input) }) },
+  draftQuestionAction(id: string, questionId: string) { return request<QuestionDraft>(`/v1/me/compass/directions/${encodeURIComponent(id)}/entries/${encodeURIComponent(questionId)}/action-draft`, { method: 'POST' }) },
+  confirmQuestionAction(id: string, questionId: string, input: { action: string; time_budget_minutes: number; completion_criteria: string[]; expected_question_version: number; request_id: string }) { return request<JourneyItem>(`/v1/me/compass/directions/${encodeURIComponent(id)}/entries/${encodeURIComponent(questionId)}/actions`, { method: 'POST', body: JSON.stringify(input) }) },
+  updateQuestionAction(task: JourneyItem, state: JourneyItem['state'], reflection: string | undefined, stance: string, request_id: string) { return request<JourneyItem>(`/v1/me/compass/actions/${encodeURIComponent(task.id)}`, { method: 'PATCH', body: JSON.stringify({ state, reflection, stance, expected_version: task.version, request_id }) }) },
+  getCompassWorkspace(id: string) { return request<CompassWorkspace>(`/v1/me/compass/directions/${encodeURIComponent(id)}/workspace`) },
+  createCompassDirection(input: DirectionInput & { request_id: string }) {
+    return request<WorkspaceDirection>('/v1/me/compass/directions', { method: 'POST', body: JSON.stringify(input) })
+  },
+  editWorkspaceDirection(id: string, input: Partial<DirectionInput> & { status?: WorkspaceDirection['status']; expected_version: number }) {
+    return request<WorkspaceDirection>(`/v1/me/compass/directions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) })
+  },
+  createCompassEntry(id: string, input: { kind: EntryKind; content: string; request_id: string }) {
+    return request<CompassEntry>(`/v1/me/compass/directions/${encodeURIComponent(id)}/entries`, { method: 'POST', body: JSON.stringify(input) })
+  },
+  updateCompassEntry(id: string, entryId: string, input: Partial<Pick<CompassEntry, 'content' | 'state' | 'resolution' | 'confirmation'>> & { expected_version: number }) {
+    return request<CompassEntry>(`/v1/me/compass/directions/${encodeURIComponent(id)}/entries/${encodeURIComponent(entryId)}`, { method: 'PATCH', body: JSON.stringify(input) })
+  },
+  getCompassIdeas(filter: IdeaFilter, offset = 0) {
+    return request<{ items: WorkspaceIdea[]; next_offset: number | null }>(`/v1/me/compass/ideas?filter=${filter}&offset=${offset}`)
+  },
+  linkIdeaDirection(ideaId: string, directionId: string, input: { expected_version: number; request_id: string }) {
+    return request<IdeaDirectionLink>(`/v1/me/ideas/${encodeURIComponent(ideaId)}/directions/${encodeURIComponent(directionId)}`, { method: 'PUT', body: JSON.stringify(input) })
+  },
+  unlinkIdeaDirection(ideaId: string, directionId: string, input: { expected_version: number; request_id: string }) {
+    return request<IdeaDirectionLink>(`/v1/me/ideas/${encodeURIComponent(ideaId)}/directions/${encodeURIComponent(directionId)}?${new URLSearchParams({ expected_version: String(input.expected_version), request_id: input.request_id })}`, { method: 'DELETE' })
+  },
+  archiveWorkspaceIdea(id: string, version: number) {
+    return request<DashboardIdea>(`/v1/me/ideas/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify({ expected_version: version, stage: 'archived' }) })
+  },
+  getCompassDirection(id: string) {
+    return request<CompassDirectionDetail>(`/v1/me/compass/directions/${encodeURIComponent(id)}`)
+  },
+  addCompassDocument(directionId: string, targetId: string, body: { title: string; url: string; text: string }) {
+    return request<{ id: string }>(`/v1/me/compass/directions/${encodeURIComponent(directionId)}/targets/${encodeURIComponent(targetId)}/documents`, {
+      method: 'POST', body: JSON.stringify(body),
+    })
+  },
+  researchCompassTarget(directionId: string, targetId: string) {
+    return request<{ processed: number; saved: number; job: KnowledgeCollectionJob }>(`/v1/me/compass/directions/${encodeURIComponent(directionId)}/targets/${encodeURIComponent(targetId)}/research`, { method: 'POST' })
+  },
+  saveCompassRequirement(directionId: string, targetId: string, requirementId: string, body: { document_id: string; status: RequirementStatus; evidence: string }) {
+    return request<CompassRequirement['assessment']>(`/v1/me/compass/directions/${encodeURIComponent(directionId)}/targets/${encodeURIComponent(targetId)}/requirements/${encodeURIComponent(requirementId)}`, {
+      method: 'PUT', body: JSON.stringify(body),
+    })
+  },
+  updateCompassDirection(id: string, change: { label?: string; status?: DashboardDirection['status'] }) {
+    return request<DashboardDirection>(`/v1/me/compass/directions/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify(change),
+    })
+  },
+  createDirectionJourneyDraft(id: string) {
+    return request<DirectionJourneyDraft>(`/v1/me/compass/directions/${encodeURIComponent(id)}/journey-draft`, { method: 'POST' })
+  },
   acceptDirectionSignal(id: string) {
     return request<DashboardDirection>(`/v1/me/direction-signals/${encodeURIComponent(id)}/accept`, {
       method: 'POST',
@@ -614,9 +840,9 @@ export const api = {
   resetRelationshipProfile() {
     return request<{ status: 'reset' }>('/v1/me/relationship-profile', { method: 'DELETE' })
   },
-  startDirectionJourney(id: string) {
+  startDirectionJourney(id: string, draft?: DirectionJourneyDraft) {
     return request<DirectionJourneyStart>(`/v1/me/directions/${encodeURIComponent(id)}/journey`, {
-      method: 'POST',
+      method: 'POST', body: draft ? JSON.stringify(draft) : undefined,
     })
   },
   activateJourneyBranch(journeyId: string, branchId: string) {
@@ -645,7 +871,7 @@ export const api = {
       method: 'DELETE',
     })
   },
-  createIdea(text: string) {
+  createIdea(text: string, requestId?: string) {
     const title = text.length > 200 ? `${text.slice(0, 197)}…` : text
     return request<DashboardIdea>('/v1/me/ideas', {
       method: 'POST',
@@ -654,6 +880,7 @@ export const api = {
         title,
         authorization: 'granted',
         sensitivity: 'normal',
+        ...(requestId ? { request_id: requestId } : {}),
       }),
     })
   },

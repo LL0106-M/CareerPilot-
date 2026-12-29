@@ -1,19 +1,19 @@
-import { CaretDown, GearSix, SignOut } from '@phosphor-icons/react'
+import { ArrowUpRight, Books, CaretDown, ChatCircleDots, Compass, GearSix, House, Path, SignOut } from '@phosphor-icons/react'
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
 import { useAuth } from '../../auth/AuthProvider'
 import { LivingWorldBackground } from '../ambient/LivingWorldBackground'
 import { CompanionBobo } from '../bobo/CompanionBobo'
-import { ScrollDirector } from '../motion/ScrollDirector'
 import './app-shell.css'
+import '../../styles/workspace.css'
 
 const navigation = [
-  { to: '/', label: '首页', end: true },
-  { to: '/chat', label: '对话' },
-  { to: '/compass', label: '罗盘' },
-  { to: '/journey', label: '航程' },
-  { to: '/knowledge/jobs', label: '知识库' },
+  { to: '/', label: '今天', icon: House, end: true },
+  { to: '/chat', label: '和泊泊聊', icon: ChatCircleDots },
+  { to: '/compass', label: '探索方向', icon: Compass },
+  { to: '/journey', label: '我的行动', icon: Path },
+  { to: '/knowledge', label: '资料库', icon: Books },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -21,26 +21,29 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
   return (
-    <div className="app-shell living-ui-shell">
-      <ScrollDirector />
+    <div className="app-shell studio-shell living-ui-shell">
       <LivingWorldBackground />
+      <a className="skip-link" href="#main-content">跳到主要内容</a>
       <header className="topbar">
         <NavLink className="brand-lockup" to="/" aria-label="返回首页">
           <img src="/assets/careerpilot-wordmark-v1.webp" alt="CareerPilot" />
         </NavLink>
+        <p className="rail-caption">留一点空间，慢慢找到方向。</p>
 
         <nav className="main-nav glass-strong" aria-label="主导航">
-          {navigation.map(({ to, label, end }) => (
+          {navigation.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
             >
-              <span>{label}</span>
+              <Icon size={21} weight="regular" aria-hidden="true" /><span>{label}</span>
             </NavLink>
           ))}
         </nav>
+        <Link className="rail-review" to="/dreaming">最近的变化 <ArrowUpRight size={17} /></Link>
+        <div className="rail-note"><small>YOUR OWN PACE</small><p>方向可以改变，<br />走过的路都会留下。</p></div>
 
         <div className="topbar-actions account-menu-wrap">
           <button
@@ -74,7 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="app-content" id="main-content">{children}</main>
+      <main className="app-content" id="main-content" tabIndex={-1}>{children}</main>
       <CompanionBobo />
     </div>
   )

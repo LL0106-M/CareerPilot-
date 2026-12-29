@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -103,6 +105,11 @@ class IdeaService:
                 version INTEGER NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS idea_capture_requests (
+                owner_id TEXT NOT NULL, request_id TEXT NOT NULL,
+                fingerprint TEXT NOT NULL, idea_id TEXT NOT NULL,
+                PRIMARY KEY(owner_id,request_id)
+            );
             """
         )
         self._connection.commit()
@@ -117,24 +124,48 @@ class IdeaService:
         source_reference: str | None = None,
         sensitivity: MemorySensitivity = MemorySensitivity.NORMAL,
         related_goal_memory_id: str | None = None,
+        request_id: str | None = None,
+        source_type: MemorySourceType = MemorySourceType.CONVERSATION,
     ) -> IdeaItem:
         if authorization is StorageAuthorization.DENIED:
             raise IdeaStorageDeniedError("Idea storage is not authorized")
-        memory = self.memories.create_explicit(
-            owner_id=owner_id,
-            memory_type=MemoryType.IDEA,
-            content=raw_text,
-            sensitivity=sensitivity,
-            source_type=MemorySourceType.CONVERSATION,
-            source_reference=source_reference,
-        )
-        return self._create_or_existing(
-            owner_id=owner_id,
-            memory_id=memory.id,
-            title=title,
-            authorization=authorization,
-            related_goal_memory_id=related_goal_memory_id,
-        )
+        fingerprint = hashlib.sha256(json.dumps(
+            [raw_text, title, authorization.value, sensitivity.value,
+             related_goal_memory_id, source_type.value, source_reference], ensure_ascii=False
+        ).encode()).hexdigest()
+        with self.memories.store.transaction():
+            if request_id:
+                previous = self._connection.execute(
+                    "SELECT * FROM idea_capture_requests WHERE owner_id=? AND request_id=?",
+                    (owner_id, request_id),
+                ).fetchone()
+                if previous:
+                    if previous["fingerprint"] != fingerprint:
+                        raise ValueError("这个保存标识已用于其他内容，请重新提交。")
+                    item = self.get(owner_id, previous["idea_id"])
+                    self.memories.get(owner_id, item.memory_id)
+                    return item
+            memory = self.memories.create_explicit(
+                owner_id=owner_id, memory_type=MemoryType.IDEA, content=raw_text,
+                sensitivity=sensitivity, source_type=source_type, source_reference=source_reference,
+                preserve_original=request_id is not None,
+            )
+            item = self._create_or_existing(
+                owner_id=owner_id, memory_id=memory.id, title=title,
+                authorization=authorization, related_goal_memory_id=related_goal_memory_id,
+            )
+            if request_id:
+                self._connection.execute("INSERT INTO idea_capture_requests VALUES (?,?,?,?)",
+                                         (owner_id, request_id, fingerprint, item.id))
+            return item
+
+    def list_workspace_candidates(self, owner_id: str) -> tuple[IdeaItem, ...]:
+        """No pre-filter cap: the workspace applies its cross-database link filter first."""
+        rows = self._connection.execute("""SELECT i.* FROM idea_items i JOIN memory_records m
+            ON m.owner_id=i.owner_id AND m.id=i.memory_id WHERE i.owner_id=?
+            AND i.authorization='granted' AND m.status IN ('active','candidate')
+            ORDER BY i.updated_at DESC,i.id""", (owner_id,)).fetchall()
+        return tuple(self._item(row) for row in rows)
 
     def propose(
         self,
@@ -286,7 +317,7 @@ class IdeaService:
             self.memories.get(owner_id, related_goal_memory_id)
         idea_id = str(uuid4())
         now = _now().isoformat()
-        with self._connection:
+        with self.memories.store.transaction():
             self._connection.execute(
                 """INSERT INTO idea_items (
                     id, owner_id, memory_id, title, stage, authorization,

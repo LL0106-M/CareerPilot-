@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import { api, ApiError, type Account } from '../data/api'
 import { AUTH_EXPIRED_EVENT } from './auth-events'
+import { clearActionDrafts } from '../data/action-drafts'
+import { clearWorkspaceDrafts } from '../data/workspace-drafts'
 
 type AuthStatus = 'loading' | 'authenticated' | 'guest'
 
@@ -33,7 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    const expire = () => { setAccount(null); setStatus('guest') }
+    const expire = () => { clearActionDrafts(); clearWorkspaceDrafts(); setAccount(null); setStatus('guest') }
     window.addEventListener(AUTH_EXPIRED_EVENT, expire)
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, expire)
   }, [])
@@ -46,7 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
-    try { await api.logout() } finally { setAccount(null); setStatus('guest') }
+    try { await api.logout() } finally { clearActionDrafts(); clearWorkspaceDrafts(); setAccount(null); setStatus('guest') }
   }, [])
 
   const register = useCallback((input: { username: string; email: string; verificationCode: string; password: string }) => api.register(input), [])

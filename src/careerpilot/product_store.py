@@ -6,6 +6,8 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from careerpilot.compass_dossier import CompassDossierStore
+from careerpilot.compass_workspace import CompassWorkspaceStore, WorkspaceConflictError
 from careerpilot.episodes import EpisodeService
 from careerpilot.exploration import ExplorationService
 from careerpilot.memory.maintenance import MemoryMaintenanceService
@@ -111,6 +113,14 @@ class ProductStore:
                 status TEXT NOT NULL, source_quote TEXT NOT NULL, created_at TEXT NOT NULL,
                 PRIMARY KEY(owner_id, id)
             );
+            CREATE TABLE IF NOT EXISTS compass_records (
+                owner_id TEXT NOT NULL, id TEXT NOT NULL,
+                direction_id TEXT, conversation_id TEXT NOT NULL,
+                source_turn_id TEXT NOT NULL, kind TEXT NOT NULL,
+                content TEXT NOT NULL, assistant_context TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(owner_id, id), UNIQUE(owner_id, source_turn_id)
+            );
             CREATE TABLE IF NOT EXISTS direction_branches (
                 owner_id TEXT NOT NULL, id TEXT NOT NULL, direction_id TEXT NOT NULL,
                 company TEXT NOT NULL DEFAULT '', business TEXT NOT NULL DEFAULT '',
@@ -187,6 +197,8 @@ class ProductStore:
                 ON contextual_collection_jobs(owner_id, status, updated_at DESC);
             CREATE INDEX IF NOT EXISTS compass_batches_owner_created_idx
                 ON compass_update_batches(owner_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS compass_records_owner_created_idx
+                ON compass_records(owner_id, created_at DESC);
             CREATE INDEX IF NOT EXISTS direction_branches_owner_direction_idx
                 ON direction_branches(owner_id, direction_id, updated_at DESC);
             CREATE INDEX IF NOT EXISTS future_letters_owner_journey_idx
@@ -214,6 +226,11 @@ class ProductStore:
             "journey_branch_id": "TEXT",
             "scope": "TEXT NOT NULL DEFAULT 'common'",
             "target_job_id": "TEXT",
+            "question_id": "TEXT",
+            "question_version": "INTEGER",
+            "criteria_json": "TEXT NOT NULL DEFAULT '[]'",
+            "stance": "TEXT NOT NULL DEFAULT 'undecided'",
+            "version": "INTEGER NOT NULL DEFAULT 1",
         }
         for column, definition in journey_column_definitions.items():
             if column not in journey_columns:
@@ -265,10 +282,15 @@ class ProductStore:
         )
         self._connection.commit()
         self._exploration = ExplorationService(self._connection)
+        self.compass_dossiers = CompassDossierStore(self._connection)
+        self.compass_workspace = CompassWorkspaceStore(self._connection)
         self._episodes = EpisodeService(self._connection)
         self._relationship = RelationshipService(self._connection)
         self._maintenance = MemoryMaintenanceService(self._connection)
         self._repair_unbound_explicit_targets()
+        self._consolidate_conversation_branches()
+        self._repair_compass_records_from_batches()
+        self._repair_compass_records_from_messages()
         self._connection.commit()
 
     def close(self) -> None:
@@ -329,6 +351,248 @@ class ProductStore:
                 for item in directions
             ],
             "journey_branches": self.list_journey_branches(owner_id),
+        }
+
+    def compass_home(self, owner_id: str) -> dict[str, object]:
+        directions = self.list_directions(owner_id)
+        summaries = {
+            str(item["direction_id"]): item
+            for item in self.dashboard(owner_id)["direction_summaries"]
+        }
+        compact: list[dict[str, object]] = []
+        seen_labels: set[str] = set()
+        for direction in directions:
+            direction_id = str(direction["id"])
+            normalized_label = self._normalize_identity(str(direction["label"]))
+            if normalized_label in seen_labels:
+                continue
+            seen_labels.add(normalized_label)
+            branches = self._connection.execute(
+                """SELECT * FROM direction_branches
+                WHERE owner_id = ? AND direction_id = ? AND status != 'archived'
+                ORDER BY updated_at DESC""",
+                (owner_id, direction_id),
+            ).fetchall()
+            evidence = self._connection.execute(
+                """SELECT kind, COUNT(*) AS count FROM direction_evidence
+                WHERE owner_id = ? AND direction_id = ?
+                  AND kind IN ('support','counter','unknown') GROUP BY kind""",
+                (owner_id, direction_id),
+            ).fetchall()
+            counts = {str(row["kind"]): int(row["count"]) for row in evidence}
+            compact.append(
+                {
+                    **direction,
+                    "branch_count": len(branches),
+                    "branches": [self._decode(branch) for branch in branches],
+                    "support_count": counts.get("support", 0),
+                    "counter_count": counts.get("counter", 0),
+                    "unknown_count": counts.get("unknown", 0),
+                    "summary": summaries.get(direction_id, {}),
+                }
+            )
+        focus = "先补一条真实岗位信息，再决定是否继续推进。"
+        if compact:
+            summary = compact[0].get("summary", {})
+            if isinstance(summary, dict):
+                focus = str(summary.get("unknown_question") or focus)
+        mode = (
+            "empty"
+            if not compact
+            else "single_direction"
+            if len(compact) == 1
+            else "multiple_directions"
+        )
+        pending = self._connection.execute(
+            """SELECT COUNT(*) AS count FROM compass_update_items
+            WHERE owner_id = ? AND status = 'pending'""",
+            (owner_id,),
+        ).fetchone()
+        return {
+            "mode": mode,
+            "directions": compact,
+            "focus_question": focus,
+            "pending_return_count": int(pending["count"]) if pending else 0,
+            "records": self._list_compass_records(owner_id, limit=8),
+        }
+
+    def get_compass_direction(
+        self, owner_id: str, direction_id: str
+    ) -> dict[str, object] | None:
+        row = self._connection.execute(
+            "SELECT * FROM directions WHERE owner_id = ? AND id = ?",
+            (owner_id, direction_id),
+        ).fetchone()
+        if row is None:
+            return None
+        direction = self._decode(row)
+        branches = [
+            self._decode(item)
+            for item in self._connection.execute(
+                """SELECT * FROM direction_branches
+                WHERE owner_id = ? AND direction_id = ? AND status != 'archived'
+                ORDER BY updated_at DESC""",
+                (owner_id, direction_id),
+            ).fetchall()
+        ]
+        evidence = [
+            self._compass_evidence_payload(item)
+            for item in self._connection.execute(
+                """SELECT * FROM direction_evidence
+                WHERE owner_id = ? AND direction_id = ?
+                  AND kind IN ('support','counter','unknown')
+                ORDER BY created_at DESC""",
+                (owner_id, direction_id),
+            ).fetchall()
+        ]
+        counts = {
+            kind: sum(1 for item in evidence if item.get("status") == kind)
+            for kind in ("supporting", "counter", "unknown")
+        }
+        questions = [
+            str(item["content"])
+            for item in evidence
+            if item.get("status") == "unknown" and item.get("content")
+        ]
+        if not questions:
+            questions = [f"「{direction['label']}」最需要哪条真实岗位要求来验证？"]
+        journey = self._connection.execute(
+            """SELECT * FROM journeys WHERE owner_id = ? AND direction_id = ?
+            ORDER BY updated_at DESC LIMIT 1""",
+            (owner_id, direction_id),
+        ).fetchone()
+        return {
+            "direction": direction,
+            "branches": branches,
+            "evidence": evidence,
+            "evidence_summary": counts,
+            "open_questions": questions,
+            "collection_jobs": self.list_collection_jobs(owner_id, direction_id),
+            "recent_journey": self._decode(journey) if journey is not None else None,
+            "source": {
+                "kind": direction["source_kind"],
+                "quote": direction["source_quote"],
+                "reason": direction["reason"],
+            },
+            "records": self._list_compass_records(
+                owner_id, direction_id=direction_id, limit=12
+            ),
+        }
+
+    @staticmethod
+    def _compass_evidence_payload(row: sqlite3.Row) -> dict[str, object]:
+        payload = {key: row[key] for key in row.keys() if key != "owner_id"}
+        payload["status"] = "supporting" if row["kind"] == "support" else row["kind"]
+        return payload
+
+    def _list_compass_records(
+        self,
+        owner_id: str,
+        *,
+        direction_id: str | None = None,
+        limit: int = 8,
+    ) -> list[dict[str, object]]:
+        where = "r.owner_id = ?"
+        values: list[object] = [owner_id]
+        if direction_id is not None:
+            where += " AND r.direction_id = ?"
+            values.append(direction_id)
+        values.append(limit)
+        rows = self._connection.execute(
+            f"""SELECT r.*, d.label AS direction_label
+            FROM compass_records r
+            LEFT JOIN directions d
+              ON d.owner_id = r.owner_id AND d.id = r.direction_id
+            WHERE {where}
+            ORDER BY r.created_at DESC LIMIT ?""",
+            values,
+        ).fetchall()
+        return [self._decode(row) for row in rows]
+
+    def create_compass_direction(self, owner_id: str, *, label: str, reason: str = "",
+                                 context: dict | None = None, request_id: str) -> dict:
+        return self.compass_workspace.create_direction(
+            owner_id, label=label, reason=reason, context=context or {}, request_id=request_id
+        )
+
+    def update_compass_direction(
+        self,
+        owner_id: str,
+        direction_id: str,
+        *,
+        label: str | None = None,
+        status: str | None = None,
+        reason: str | None = None,
+        context: dict | None = None,
+        expected_version: int | None = None,
+    ) -> dict[str, object] | None:
+        current = self._connection.execute(
+            "SELECT * FROM directions WHERE owner_id = ? AND id = ?",
+            (owner_id, direction_id),
+        ).fetchone()
+        if current is None:
+            return None
+        next_label = " ".join(label.split()) if label is not None else str(current["label"])
+        next_status = status or str(current["status"])
+        if next_status not in {"confirmed", "paused", "archived"}:
+            raise ValueError("unsupported direction status")
+        if not next_label or len(next_label) > 120:
+            raise ValueError("invalid label")
+        if current["status"] == "archived" and next_status == "archived":
+            raise WorkspaceConflictError("请先恢复方向再编辑。")
+        next_reason = reason if reason is not None else current["reason"]
+        if len(next_reason) > 2000:
+            raise ValueError("invalid reason")
+        next_context = (json.dumps(self.compass_workspace.clean_context(context), ensure_ascii=False)
+                        if context is not None else current["context_json"])
+        now = datetime.now(UTC).isoformat()
+        with self.compass_workspace.lock, self._connection:
+            cursor = self._connection.execute(
+                """UPDATE directions SET label = ?, status = ?, updated_at = ?, reason=?,context_json=?
+                WHERE owner_id = ? AND id = ? AND version=?""",
+                (next_label, next_status, now, next_reason, next_context, owner_id, direction_id,
+                 expected_version if expected_version is not None else current["version"]),
+            )
+            if cursor.rowcount != 1:
+                raise WorkspaceConflictError("方向已有更新，请读取最新版本后重试。")
+            if label is not None:
+                self._connection.execute(
+                    """UPDATE journeys SET title = ?, updated_at = ?
+                    WHERE owner_id = ? AND direction_id = ?""",
+                    (next_label, now, owner_id, direction_id),
+                )
+        updated = self._connection.execute(
+            "SELECT * FROM directions WHERE owner_id = ? AND id = ?",
+            (owner_id, direction_id),
+        ).fetchone()
+        assert updated is not None
+        return self._decode(updated)
+
+    def build_direction_journey_draft(
+        self, owner_id: str, direction_id: str
+    ) -> dict[str, object] | None:
+        detail = self.get_compass_direction(owner_id, direction_id)
+        if detail is None or detail["direction"].get("status") != "confirmed":
+            return None
+        direction = detail["direction"]
+        branches = detail["branches"]
+        target = str(direction["label"])
+        if branches:
+            first = branches[0]
+            identity = " ".join(
+                str(first.get(key, "")) for key in ("company", "business", "role")
+                if first.get(key)
+            )
+            target = identity or target
+        return {
+            "question": detail["open_questions"][0],
+            "action": f"拆解一份「{target}」真实 JD，标出 3 条核心要求和自己的证据。",
+            "time_budget_minutes": 30,
+            "completion_criteria": [
+                "找到一份可追溯的真实 JD",
+                "标出 3 条核心要求",
+                "写下 1 条仍待验证的问题",
+            ],
         }
 
     @staticmethod
@@ -481,19 +745,29 @@ class ProductStore:
                 direction_id = str(direction["id"])
         else:
             bound = self._connection.execute(
-                """SELECT d.id FROM directions d
-                JOIN direction_signals s ON s.owner_id = d.owner_id
-                    AND s.id = d.source_signal_id
-                WHERE d.owner_id = ? AND s.conversation_id = ?
-                ORDER BY s.updated_at DESC LIMIT 1""",
+                """SELECT direction_id FROM compass_update_batches
+                WHERE owner_id = ? AND conversation_id = ?
+                  AND direction_id IS NOT NULL AND status = 'committed'
+                ORDER BY created_at DESC LIMIT 1""",
                 (owner_id, conversation_id),
             ).fetchone()
             if bound is not None:
-                direction_id = str(bound["id"])
+                direction_id = str(bound["direction_id"])
             else:
-                direction_id = self._find_matching_direction(
-                    owner_id, role, label
-                )
+                bound = self._connection.execute(
+                    """SELECT d.id FROM directions d
+                    JOIN direction_signals s ON s.owner_id = d.owner_id
+                        AND s.id = d.source_signal_id
+                    WHERE d.owner_id = ? AND s.conversation_id = ?
+                    ORDER BY s.updated_at DESC LIMIT 1""",
+                    (owner_id, conversation_id),
+                ).fetchone()
+                if bound is not None:
+                    direction_id = str(bound["id"])
+                else:
+                    direction_id = self._find_matching_direction(
+                        owner_id, role, label
+                    )
 
         now = datetime.now(UTC).isoformat()
         batch_id = f"compass-{uuid.uuid4().hex[:12]}"
@@ -501,15 +775,58 @@ class ProductStore:
         with self._connection:
             if direction_id and any((company, business)):
                 branch_role = role or self._direction_label(owner_id, direction_id)
-                normalized_key = "|".join(
-                    self._normalize_identity(value)
-                    for value in (company or "", business or "", branch_role or "")
-                )
-                existing_branch = self._connection.execute(
-                    """SELECT id FROM direction_branches
-                    WHERE owner_id = ? AND direction_id = ? AND normalized_key = ?""",
-                    (owner_id, direction_id, normalized_key),
+                prior_branch = self._connection.execute(
+                    """SELECT db.* FROM compass_update_batches b
+                    JOIN direction_branches db
+                      ON db.owner_id = b.owner_id AND db.id = b.branch_id
+                    WHERE b.owner_id = ? AND b.conversation_id = ?
+                      AND b.direction_id = ? AND b.status = 'committed'
+                      AND db.status != 'archived'
+                    ORDER BY b.created_at DESC LIMIT 1""",
+                    (owner_id, conversation_id, direction_id),
                 ).fetchone()
+                reuse_prior = prior_branch is not None and (
+                    self._branches_are_compatible(
+                        (str(prior_branch["company"]), company or ""),
+                        (str(prior_branch["business"]), business or ""),
+                        (str(prior_branch["role"]), branch_role or ""),
+                    )
+                )
+                if reuse_prior:
+                    branch_id = str(prior_branch["id"])
+                    merged_company = company or str(prior_branch["company"])
+                    merged_business = self._preferred_business(
+                        (str(prior_branch["business"]), business or "")
+                    )
+                    merged_role = branch_role or str(prior_branch["role"])
+                    merged_location = location or str(prior_branch["location"])
+                    normalized_key = "|".join(
+                        self._normalize_identity(value)
+                        for value in (merged_company, merged_business, merged_role)
+                    )
+                    self._connection.execute(
+                        """UPDATE direction_branches
+                        SET company = ?, business = ?, role = ?, location = ?,
+                            normalized_key = ?, status = ?, source_batch_id = ?, updated_at = ?
+                        WHERE owner_id = ? AND id = ?""",
+                        (
+                            merged_company, merged_business, merged_role, merged_location,
+                            normalized_key,
+                            "active" if explicitness == "explicit" else prior_branch["status"],
+                            batch_id, now, owner_id, branch_id,
+                        ),
+                    )
+                    existing_branch = prior_branch
+                else:
+                    normalized_key = "|".join(
+                        self._normalize_identity(value)
+                        for value in (company or "", business or "", branch_role or "")
+                    )
+                    existing_branch = self._connection.execute(
+                        """SELECT id FROM direction_branches
+                        WHERE owner_id = ? AND direction_id = ? AND normalized_key = ?""",
+                        (owner_id, direction_id, normalized_key),
+                    ).fetchone()
                 if existing_branch is None:
                     branch_id = f"branch-{uuid.uuid4().hex[:12]}"
                     self._connection.execute(
@@ -524,7 +841,7 @@ class ProductStore:
                             batch_id, now, now,
                         ),
                     )
-                else:
+                elif not reuse_prior:
                     branch_id = str(existing_branch["id"])
                     if explicitness == "explicit":
                         self._connection.execute(
@@ -607,6 +924,42 @@ class ProductStore:
                 )
         self._exploration.project_compass_batch(owner_id, batch_id)
         return self._compass_batch_payload(owner_id, batch_id)
+
+    @classmethod
+    def _preferred_business(cls, values: tuple[str, ...] | list[str]) -> str:
+        candidates = [value.strip() for value in values if value and value.strip()]
+        if not candidates:
+            return ""
+        generic = {"ai", "人工智能", "大模型"}
+        return max(
+            candidates,
+            key=lambda value: (
+                cls._normalize_identity(value) not in generic,
+                len(cls._normalize_identity(value)),
+            ),
+        )
+
+    @classmethod
+    def _branches_are_compatible(
+        cls,
+        companies: tuple[str, ...] | list[str],
+        businesses: tuple[str, ...] | list[str],
+        roles: tuple[str, ...] | list[str],
+    ) -> bool:
+        def distinct(values: tuple[str, ...] | list[str]) -> set[str]:
+            return {cls._normalize_identity(value) for value in values if value.strip()}
+
+        company_values = distinct(companies)
+        role_values = distinct(roles)
+        if len(company_values) > 1 or len(role_values) > 1:
+            return False
+        business_values = distinct(businesses)
+        specific = [value for value in business_values if value not in {"ai", "人工智能", "大模型"}]
+        return len(specific) <= 1 or all(
+            left in right or right in left
+            for left in specific
+            for right in specific
+        )
 
     def create_exploration_thread(
         self,
@@ -880,14 +1233,90 @@ class ProductStore:
         ).fetchall()
         return [self._decode(row) for row in rows]
 
+    def _consolidate_conversation_branches(self) -> None:
+        groups = self._connection.execute(
+            """SELECT owner_id, conversation_id, direction_id
+            FROM compass_update_batches
+            WHERE status = 'committed' AND direction_id IS NOT NULL AND branch_id IS NOT NULL
+            GROUP BY owner_id, conversation_id, direction_id
+            HAVING COUNT(DISTINCT branch_id) > 1"""
+        ).fetchall()
+        for group in groups:
+            rows = self._connection.execute(
+                """SELECT DISTINCT db.* FROM compass_update_batches b
+                JOIN direction_branches db
+                  ON db.owner_id = b.owner_id AND db.id = b.branch_id
+                WHERE b.owner_id = ? AND b.conversation_id = ? AND b.direction_id = ?
+                  AND b.status = 'committed' AND db.status != 'archived'
+                ORDER BY db.created_at""",
+                (group["owner_id"], group["conversation_id"], group["direction_id"]),
+            ).fetchall()
+            if len(rows) < 2 or not self._branches_are_compatible(
+                tuple(str(row["company"]) for row in rows),
+                tuple(str(row["business"]) for row in rows),
+                tuple(str(row["role"]) for row in rows),
+            ):
+                continue
+            canonical = rows[0]
+            duplicate_ids = [str(row["id"]) for row in rows[1:]]
+            company = next((str(row["company"]) for row in reversed(rows) if row["company"]), "")
+            business = self._preferred_business(tuple(str(row["business"]) for row in rows))
+            role = next((str(row["role"]) for row in rows if row["role"]), "")
+            location = next((str(row["location"]) for row in reversed(rows) if row["location"]), "")
+            normalized_key = "|".join(
+                self._normalize_identity(value) for value in (company, business, role)
+            )
+            now = max(str(row["updated_at"]) for row in rows)
+            with self._connection:
+                for duplicate_id in duplicate_ids:
+                    self._connection.execute(
+                        """UPDATE journey_branches
+                        SET compass_branch_id = NULL, status = 'archived', updated_at = ?
+                        WHERE owner_id = ? AND compass_branch_id = ?""",
+                        (now, group["owner_id"], duplicate_id),
+                    )
+                    self._connection.execute(
+                        """UPDATE direction_branches
+                        SET normalized_key = ?, status = 'archived', updated_at = ?
+                        WHERE owner_id = ? AND id = ?""",
+                        (f"archived:{duplicate_id}", now, group["owner_id"], duplicate_id),
+                    )
+                placeholders = ",".join("?" for _ in duplicate_ids)
+                parameters = (str(canonical["id"]), group["owner_id"], *duplicate_ids)
+                self._connection.execute(
+                    f"""UPDATE compass_update_batches SET branch_id = ?
+                    WHERE owner_id = ? AND branch_id IN ({placeholders})""",
+                    parameters,
+                )
+                self._connection.execute(
+                    f"""UPDATE contextual_collection_jobs SET compass_branch_id = ?
+                    WHERE owner_id = ? AND compass_branch_id IN ({placeholders})""",
+                    parameters,
+                )
+                self._connection.execute(
+                    f"""UPDATE direction_evidence SET branch_id = ?
+                    WHERE owner_id = ? AND branch_id IN ({placeholders})""",
+                    parameters,
+                )
+                self._connection.execute(
+                    """UPDATE direction_branches
+                    SET company = ?, business = ?, role = ?, location = ?,
+                        normalized_key = ?, status = 'active', updated_at = ?
+                    WHERE owner_id = ? AND id = ?""",
+                    (
+                        company, business, role, location, normalized_key, now,
+                        group["owner_id"], canonical["id"],
+                    ),
+                )
+
     def _repair_unbound_explicit_targets(self) -> None:
         rows = self._connection.execute(
             """SELECT s.*, b.id AS batch_id
             FROM direction_signals s
             JOIN compass_update_batches b
               ON b.owner_id = s.owner_id AND b.run_id = s.source_run_id
-            WHERE s.signal_kind = 'target' AND s.explicitness = 'explicit'
-              AND s.status = 'accepted' AND b.status = 'committed'
+            WHERE s.signal_kind = 'target'
+              AND s.status IN ('accepted','pending') AND b.status = 'committed'
               AND b.direction_id IS NULL"""
         ).fetchall()
         for row in rows:
@@ -903,10 +1332,21 @@ class ProductStore:
             location = context.get("location")
             if not any(isinstance(value, str) and value.strip() for value in (company, business)):
                 continue
-            direction_id = self._find_matching_direction(
-                str(row["owner_id"]),
-                role if isinstance(role, str) else None,
-                str(row["label"]),
+            prior = self._connection.execute(
+                """SELECT direction_id FROM compass_update_batches
+                WHERE owner_id = ? AND conversation_id = ?
+                  AND direction_id IS NOT NULL AND status = 'committed'
+                ORDER BY created_at DESC LIMIT 1""",
+                (row["owner_id"], row["conversation_id"]),
+            ).fetchone()
+            direction_id = (
+                str(prior["direction_id"])
+                if prior is not None
+                else self._find_matching_direction(
+                    str(row["owner_id"]),
+                    role if isinstance(role, str) else None,
+                    str(row["label"]),
+                )
             )
             if direction_id is None:
                 continue
@@ -937,7 +1377,8 @@ class ProductStore:
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         owner_id, branch_id, direction_id, company_value, business_value,
-                        role_value, location_value, normalized_key, "active",
+                        role_value, location_value, normalized_key,
+                        "active" if row["explicitness"] == "explicit" else "candidate",
                         row["batch_id"], now, now,
                     ),
                 )
@@ -999,6 +1440,99 @@ class ProductStore:
                 now,
             ),
         )
+
+    def _repair_compass_records_from_batches(self) -> None:
+        rows = self._connection.execute(
+            """SELECT b.* FROM compass_update_batches b
+            LEFT JOIN compass_records r
+              ON r.owner_id = b.owner_id AND r.source_turn_id = b.run_id
+            WHERE b.status = 'committed' AND r.id IS NULL
+            ORDER BY b.created_at"""
+        ).fetchall()
+        for row in rows:
+            content = " ".join(str(row["source_quote"]).split())
+            kind = (
+                "concern"
+                if any(word in content for word in ("焦虑", "担心", "不匹配", "压力"))
+                else "research"
+                if any(word in content for word in ("资料", "信息", "JD", "面经", "要求"))
+                else "decision"
+            )
+            self._connection.execute(
+                """INSERT OR IGNORE INTO compass_records
+                (owner_id,id,direction_id,conversation_id,source_turn_id,kind,
+                 content,assistant_context,created_at)
+                VALUES (?,?,?,?,?,?,?,'',?)""",
+                (
+                    row["owner_id"],
+                    f"record-{uuid.uuid4().hex[:12]}",
+                    row["direction_id"],
+                    row["conversation_id"],
+                    row["run_id"],
+                    kind,
+                    content,
+                    row["created_at"],
+                ),
+            )
+
+    def _repair_compass_records_from_messages(self) -> None:
+        rows = self._connection.execute(
+            """SELECT m.*,
+                (SELECT b.direction_id FROM compass_update_batches b
+                 WHERE b.owner_id = m.owner_id
+                   AND b.conversation_id = m.conversation_id
+                   AND b.status = 'committed' AND b.direction_id IS NOT NULL
+                 ORDER BY b.created_at DESC LIMIT 1) AS direction_id,
+                (SELECT a.content FROM conversation_messages a
+                 WHERE a.owner_id = m.owner_id
+                   AND a.conversation_id = m.conversation_id
+                   AND a.sequence > m.sequence AND a.role = 'agent'
+                 ORDER BY a.sequence LIMIT 1) AS assistant_context
+            FROM conversation_messages m
+            WHERE m.role = 'user'
+              AND EXISTS (
+                SELECT 1 FROM compass_update_batches b
+                WHERE b.owner_id = m.owner_id
+                  AND b.conversation_id = m.conversation_id
+                  AND b.status = 'committed' AND b.direction_id IS NOT NULL
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM compass_records r
+                WHERE r.owner_id = m.owner_id
+                  AND r.source_turn_id = 'message:' || m.sequence
+              )
+            ORDER BY m.sequence"""
+        ).fetchall()
+        for row in rows:
+            content = " ".join(str(row["content"]).split())
+            duplicate = self._connection.execute(
+                """SELECT 1 FROM compass_records
+                WHERE owner_id = ? AND conversation_id = ? AND content = ?""",
+                (row["owner_id"], row["conversation_id"], content),
+            ).fetchone()
+            if duplicate is not None:
+                continue
+            kind = (
+                "concern"
+                if any(word in content for word in ("焦虑", "担心", "不匹配", "压力", "害怕"))
+                else "research"
+                if any(word in content for word in ("资料", "信息", "JD", "面经", "要求"))
+                else "decision"
+                if any(word in content for word in ("投递", "方向", "岗位", "职业"))
+                else "note"
+            )
+            self._connection.execute(
+                """INSERT OR IGNORE INTO compass_records
+                (owner_id,id,direction_id,conversation_id,source_turn_id,kind,
+                 content,assistant_context,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
+                (
+                    row["owner_id"], f"record-{uuid.uuid4().hex[:12]}",
+                    row["direction_id"], row["conversation_id"],
+                    f"message:{row['sequence']}", kind, content,
+                    str(row["assistant_context"] or ""), row["created_at"],
+                ),
+            )
 
     def accept_direction_signal(
         self, owner_id: str, signal_id: str
@@ -1135,18 +1669,37 @@ class ProductStore:
             ),
         )
 
+    def queue_target_research(self, owner_id: str, direction_id: str, target_id: str):
+        target = self.compass_dossiers.require_target(owner_id, direction_id, target_id)
+        query = " ".join(str(target[key]) for key in ("company", "business", "role") if target[key])
+        with self._connection:
+            job = self._ensure_contextual_collection_job(
+                owner_id, direction_id=direction_id, compass_branch_id=target_id,
+                purpose="job_opportunity", query=query,
+            )
+            self._connection.execute(
+                """UPDATE contextual_collection_jobs SET status = 'queued', last_error = NULL,
+                    updated_at = ? WHERE owner_id = ? AND id = ? AND status != 'collecting'""",
+                (datetime.now(UTC).isoformat(), owner_id, job["id"]),
+            )
+        return str(job["id"])
+
     def claim_collection_jobs(
         self,
         owner_id: str,
         *,
         purpose: str | None = None,
         limit: int = 3,
+        collection_job_id: str | None = None,
     ) -> list[dict[str, object]]:
-        where = "owner_id = ? AND status = 'queued'"
+        where = "owner_id = ? AND status = 'queued' AND purpose != 'compass_role'"
         params: list[object] = [owner_id]
         if purpose is not None:
             where += " AND purpose = ?"
             params.append(purpose)
+        if collection_job_id is not None:
+            # Target research must never consume unrelated direction-wide jobs.
+            where += " AND 0"
         with self._connection:
             rows = self._connection.execute(
                 f"""SELECT * FROM knowledge_collection_jobs WHERE {where}
@@ -1178,6 +1731,9 @@ class ProductStore:
                 if purpose is not None:
                     context_where += " AND purpose = ?"
                     context_params.append(purpose)
+                if collection_job_id is not None:
+                    context_where += " AND id = ?"
+                    context_params.append(collection_job_id)
                 context_rows = self._connection.execute(
                     f"""SELECT * FROM contextual_collection_jobs
                     WHERE {context_where} ORDER BY created_at LIMIT ?""",
@@ -1343,7 +1899,7 @@ class ProductStore:
         return row
 
     def start_direction_journey(
-        self, owner_id: str, direction_id: str
+        self, owner_id: str, direction_id: str, draft: dict[str, object] | None = None
     ) -> dict[str, object] | None:
         direction = self._connection.execute(
             """SELECT * FROM directions
@@ -1370,7 +1926,9 @@ class ProductStore:
                         direction_id,
                         direction["label"],
                         "active",
-                        "从你确认的罗盘方向开始，逐步补齐真实岗位、面试证据和学习资源。",
+                        str(draft["question"])
+                        if draft
+                        else "从你确认的罗盘方向开始，补齐真实岗位、面试证据和学习资源。",
                         now,
                         now,
                     ),
@@ -1378,6 +1936,12 @@ class ProductStore:
             else:
                 journey_id = str(journey["id"])
             now = datetime.now(UTC).isoformat()
+            if draft:
+                self._connection.execute(
+                    """UPDATE journeys SET why = ?, updated_at = ?
+                    WHERE owner_id = ? AND id = ?""",
+                    (str(draft["question"]), now, owner_id, journey_id),
+                )
             common = self._connection.execute(
                 """SELECT * FROM journey_branches
                 WHERE owner_id = ? AND journey_id = ? AND kind = 'common'""",
@@ -1458,6 +2022,28 @@ class ProductStore:
                         direction_id,
                         step_kind,
                         jobs[purpose]["id"],
+                        common_branch_id,
+                    ),
+                )
+            if draft:
+                criteria = draft.get("completion_criteria", [])
+                why = "；".join(str(item) for item in criteria)
+                self._connection.execute(
+                    """INSERT OR REPLACE INTO journey_tasks
+                    (owner_id,id,title,due,state,related,hypothesis_id,why,reflection,
+                     journey_id,direction_id,step_kind,collection_job_id,created_via,
+                     journey_branch_id,scope)
+                    VALUES (?,?,?,?,?,?,NULL,?,NULL,?,?, 'validation',NULL,'journey',?,'common')""",
+                    (
+                        owner_id,
+                        f"validation-{journey_id}",
+                        str(draft["action"]),
+                        f"{int(draft['time_budget_minutes'])} 分钟",
+                        "准备开始",
+                        direction["label"],
+                        why,
+                        journey_id,
+                        direction_id,
                         common_branch_id,
                     ),
                 )
@@ -1712,6 +2298,75 @@ class ProductStore:
         assert turn is not None
         return self._decode(turn)
 
+    def record_compass_conversation(
+        self,
+        owner_id: str,
+        turn_id: str,
+        *,
+        direction_id: object | None = None,
+    ) -> dict[str, object] | None:
+        """Keep the user's own words visible in Compass, independent of extraction."""
+
+        existing = self._connection.execute(
+            """SELECT * FROM compass_records
+            WHERE owner_id = ? AND source_turn_id = ?""",
+            (owner_id, turn_id),
+        ).fetchone()
+        if existing is not None:
+            return self._decode(existing)
+        turn = self._connection.execute(
+            """SELECT * FROM conversation_turns
+            WHERE owner_id = ? AND id = ?""",
+            (owner_id, turn_id),
+        ).fetchone()
+        if turn is None:
+            return None
+        resolved_direction = str(direction_id) if direction_id else None
+        if resolved_direction is None:
+            prior = self._connection.execute(
+                """SELECT direction_id FROM compass_update_batches
+                WHERE owner_id = ? AND conversation_id = ?
+                  AND direction_id IS NOT NULL AND status = 'committed'
+                ORDER BY created_at DESC LIMIT 1""",
+                (owner_id, turn["conversation_id"]),
+            ).fetchone()
+            if prior is not None:
+                resolved_direction = str(prior["direction_id"])
+        content = " ".join(str(turn["user_message"]).split())
+        if any(word in content for word in ("焦虑", "担心", "不匹配", "压力", "害怕")):
+            kind = "concern"
+        elif any(word in content for word in ("资料", "信息", "JD", "面经", "要求")):
+            kind = "research"
+        elif any(word in content for word in ("投递", "方向", "岗位", "职业")):
+            kind = "decision"
+        else:
+            kind = "note"
+        record_id = f"record-{uuid.uuid4().hex[:12]}"
+        with self._connection:
+            self._connection.execute(
+                """INSERT INTO compass_records
+                (owner_id,id,direction_id,conversation_id,source_turn_id,kind,
+                 content,assistant_context,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
+                (
+                    owner_id,
+                    record_id,
+                    resolved_direction,
+                    turn["conversation_id"],
+                    turn_id,
+                    kind,
+                    content,
+                    " ".join(str(turn["assistant_message"]).split())[:240],
+                    turn["created_at"],
+                ),
+            )
+        row = self._connection.execute(
+            "SELECT * FROM compass_records WHERE owner_id = ? AND id = ?",
+            (owner_id, record_id),
+        ).fetchone()
+        assert row is not None
+        return self._decode(row)
+
     def get_conversation_turn(
         self, owner_id: str, turn_id: str
     ) -> dict[str, object] | None:
@@ -1833,6 +2488,9 @@ class ProductStore:
         ).fetchone()
         if task is None:
             return False
+        if task['question_id']:
+            from careerpilot.compass_workspace import WorkspaceConflictError
+            raise WorkspaceConflictError('请通过问题行动入口更新，并携带最新版本。')
         with self._connection:
             self._connection.execute(
                 """UPDATE journey_tasks

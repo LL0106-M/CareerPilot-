@@ -66,7 +66,7 @@ export function CompanionBobo() {
       const response = await api.chatStream({
         message: text,
         ...(conversationId ? { conversation_id: conversationId } : {}),
-        page_context: { page: config.pageKey, label: config.label, path: pathname },
+        page_context: { page: config.pageKey, label: config.label, path: pathname, ...(pathname.startsWith('/compass/directions/') ? { entity_id: pathname.split('/')[3] } : {}) },
       }, (delta) => setMessages((previous) => previous.map((message, index) => (
         index === previous.length - 1 && message.role === 'agent'
           ? { ...message, content: message.content + delta }
@@ -148,7 +148,7 @@ export function CompanionBobo() {
                 rows={2}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }}
+                onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }}
                 placeholder={config.prompt}
               />
               <div className="companion-composer-actions">

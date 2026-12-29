@@ -315,6 +315,116 @@ def test_target_only_update_uses_conversation_bound_direction(tmp_path) -> None:
         store.close()
 
 
+def test_follow_up_target_reuses_direction_already_bound_in_same_conversation(
+    tmp_path,
+) -> None:
+    store = ProductStore(tmp_path / "product.db")
+    try:
+        store.commit_compass_update(
+            "owner-1", run_id="run-direction", conversation_id="thread-old",
+            label="AI 产品经理", explicitness="explicit",
+            source_quote="我想试试 AI 产品经理", reason="明确方向", confidence=0.96,
+            signal_kind="direction", role="AI 产品经理",
+        )
+        first_target = store.commit_compass_update(
+            "owner-1", run_id="run-target-1", conversation_id="thread-new",
+            label="AI 产品经理", explicitness="explicit",
+            source_quote="我想投递京东的 AI 产品经理", reason="明确目标",
+            confidence=0.97, signal_kind="target", company="京东",
+            role="AI 产品经理",
+        )
+        follow_up = store.commit_compass_update(
+            "owner-1", run_id="run-target-2", conversation_id="thread-new",
+            label=None, explicitness="implicit",
+            source_quote="我想要一些关于京东变色龙的资料", reason="继续了解目标",
+            confidence=0.82, signal_kind="target", company="京东",
+            business="变色龙",
+        )
+
+        assert first_target["direction_id"] is not None
+        assert follow_up["direction_id"] == first_target["direction_id"]
+        assert follow_up["branch_id"] is not None
+    finally:
+        store.close()
+
+
+def test_conversation_turn_becomes_a_visible_compass_record(tmp_path) -> None:
+    store = ProductStore(tmp_path / "product.db")
+    try:
+        direction_batch = store.commit_compass_update(
+            "owner-1", run_id="run-direction", conversation_id="thread-1",
+            label="AI 产品经理", explicitness="explicit",
+            source_quote="我想投递京东 AI 产品经理", reason="明确方向",
+            confidence=0.97, signal_kind="direction", company="京东",
+            role="AI 产品经理",
+        )
+        store.record_conversation_turn(
+            "owner-1", "thread-1",
+            "主要是经历不匹配，我想要一些关于京东变色龙的资料",
+            "我们先找真实岗位资料，再对照你的经历。",
+            turn_id="run-concern", primary_intent="career_direction",
+        )
+
+        record = store.record_compass_conversation(
+            "owner-1", "run-concern", direction_id=direction_batch["direction_id"]
+        )
+        home = store.compass_home("owner-1")
+        detail = store.get_compass_direction(
+            "owner-1", str(direction_batch["direction_id"])
+        )
+
+        assert record is not None
+        assert record["kind"] == "concern"
+        assert record["content"] == "主要是经历不匹配，我想要一些关于京东变色龙的资料"
+        assert home["records"][0]["id"] == record["id"]
+        assert detail is not None
+        assert detail["records"][0]["id"] == record["id"]
+    finally:
+        store.close()
+
+
+def test_compass_detail_ignores_generic_tasks_as_evidence_and_counts_evidence_kind(
+    tmp_path,
+) -> None:
+    store = ProductStore(tmp_path / "product.db")
+    try:
+        batch = store.commit_compass_update(
+            "owner-1", run_id="run-direction", conversation_id="thread-1",
+            label="AI 产品经理", explicitness="explicit",
+            source_quote="我想做 AI 产品经理", reason="明确方向", confidence=0.96,
+            signal_kind="direction", role="AI 产品经理",
+        )
+        direction_id = str(batch["direction_id"])
+        now = "2026-11-25T00:00:00+00:00"
+        store._connection.executemany(
+            """INSERT INTO direction_evidence
+            (owner_id,id,direction_id,branch_id,kind,content,status,source_kind,
+             source_reference,source_quote,created_at)
+            VALUES (?,?,?,NULL,?,?,?,?,?,?,?)""",
+            (
+                ("owner-1", "fake-task", direction_id, "fact",
+                 "查看往年题目与面经证据", "confirmed", "journey_task",
+                 "task-1", None, now),
+                ("owner-1", "real-unknown", direction_id, "unknown",
+                 "经历与岗位要求是否匹配", "active", "conversation",
+                 "turn-1", "主要是经历不匹配", now),
+            ),
+        )
+        store._connection.commit()
+
+        detail = store.get_compass_direction("owner-1", direction_id)
+        home = store.compass_home("owner-1")
+
+        assert detail is not None
+        assert [item["content"] for item in detail["evidence"]] == [
+            "经历与岗位要求是否匹配"
+        ]
+        assert detail["evidence_summary"]["unknown"] == 1
+        assert home["directions"][0]["unknown_count"] == 1
+    finally:
+        store.close()
+
+
 def test_target_in_another_conversation_binds_by_role_and_exposes_identity(tmp_path) -> None:
     store = ProductStore(tmp_path / "product.db")
     try:
@@ -524,6 +634,84 @@ def test_implicit_target_stays_candidate_without_collection_job(tmp_path) -> Non
         ]
     finally:
         store.close()
+
+
+def test_followup_fragments_in_one_conversation_merge_into_one_target(tmp_path) -> None:
+    store = ProductStore(tmp_path / "product.db")
+    try:
+        first = store.commit_compass_update(
+            "owner-1", run_id="direction", conversation_id="thread-1",
+            label="AI 产品经理", explicitness="explicit",
+            source_quote="我想投递京东的 AI 产品经理", reason="明确方向",
+            confidence=0.98, company="京东", business="AI", role="AI 产品经理",
+        )
+        second = store.commit_compass_update(
+            "owner-1", run_id="business", conversation_id="thread-1",
+            label="变色龙业务部", explicitness="explicit", signal_kind="target",
+            source_quote="是变色龙业务部", reason="补充业务线", confidence=0.98,
+            business="变色龙业务部",
+        )
+        third = store.commit_compass_update(
+            "owner-1", run_id="company-business", conversation_id="thread-1",
+            label="京东变色龙", explicitness="implicit", signal_kind="target",
+            source_quote="想了解京东变色龙", reason="补充公司和业务线", confidence=0.85,
+            company="京东", business="变色龙",
+        )
+
+        branches = [
+            branch for branch in store.dashboard("owner-1")["direction_branches"]
+            if branch["status"] != "archived"
+        ]
+        batches = store.dashboard("owner-1")["compass_update_batches"]
+
+        assert len(branches) == 1
+        assert branches[0]["company"] == "京东"
+        assert branches[0]["business"] == "变色龙业务部"
+        assert branches[0]["role"] == "AI 产品经理"
+        assert {first["branch_id"], second["branch_id"], third["branch_id"]} == {
+            branches[0]["id"]
+        }
+        assert {batch["branch_id"] for batch in batches} == {branches[0]["id"]}
+    finally:
+        store.close()
+
+
+def test_legacy_user_messages_for_a_direction_are_repaired_into_compass_records(tmp_path) -> None:
+    path = tmp_path / "product.db"
+    store = ProductStore(path)
+    batch = store.commit_compass_update(
+        "owner-1", run_id="direction", conversation_id="thread-1",
+        label="AI 产品经理", explicitness="explicit",
+        source_quote="我想投递京东 AI 产品经理", reason="明确方向",
+        confidence=0.98, company="京东", business="变色龙业务部", role="AI 产品经理",
+    )
+    store.close()
+
+    connection = sqlite3.connect(path)
+    connection.executemany(
+        """INSERT INTO conversation_messages
+        (owner_id,conversation_id,role,content,created_at) VALUES (?,?,?,?,?)""",
+        [
+            ("owner-1", "thread-1", "user", "我现在非常焦虑", "2026-11-25T01:00:00+00:00"),
+            ("owner-1", "thread-1", "user", "主要是经历不匹配，我想要岗位资料", "2026-11-25T01:01:00+00:00"),
+        ],
+    )
+    connection.commit()
+    connection.close()
+
+    reopened = ProductStore(path)
+    try:
+        detail = reopened.get_compass_direction("owner-1", str(batch["direction_id"]))
+        assert detail is not None
+        assert {record["content"] for record in detail["records"]} >= {
+            "我现在非常焦虑", "主要是经历不匹配，我想要岗位资料"
+        }
+        assert next(
+            record for record in detail["records"]
+            if record["content"] == "主要是经历不匹配，我想要岗位资料"
+        )["kind"] == "concern"
+    finally:
+        reopened.close()
 
 
 def test_repeated_direction_reuses_identity_and_later_batch_protects_branch(tmp_path) -> None:

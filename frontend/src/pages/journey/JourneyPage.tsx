@@ -1,6 +1,6 @@
 import { ArrowRight, Bell, CalendarBlank, CheckCircle, CloudArrowUp, Footprints, Path, Plus, Sparkle, VideoCamera } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { api } from '../../data/api'
 import type { ActionPreview, FutureLetter, KnowledgeCollectionJob } from '../../data/api'
@@ -8,14 +8,32 @@ import type { JourneyItem } from '../../data/types'
 import { useDashboard } from '../../hooks/useDashboard'
 import './journey-calendar.css'
 import { FutureLetterPanel } from './FutureLetterPanel'
+import { ActionReflectionDialog } from './ActionReflectionDialog'
+import { FutureWorkspace } from './FutureWorkspace'
+import { ActionWorkspace } from './ActionWorkspace'
+import { JourneyDrafts } from './JourneyDrafts'
+import './journey-workspace.css'
 
 type ViewMode = 'path' | 'calendar' | 'footprints'
 
 export function JourneyPage() {
+  const [params, setParams] = useSearchParams()
+  const mode = params.get('mode') === 'future' || params.has('future') ? 'future' : 'action'
+  const [draftsOpen, setDraftsOpen] = useState(false)
+  const [workTask, setWorkTask] = useState<string>()
   const { data, error, loading, reload } = useDashboard()
   const [view, setView] = useState<ViewMode>('path')
   const [active, setActive] = useState(0)
   const [status, setStatus] = useState('')
+  const [reflectionTask, setReflectionTask] = useState<JourneyItem>()
+  const [reflection, setReflection] = useState('')
+  const [stance, setStance] = useState<'continue' | 'concern' | 'undecided'>('undecided')
+  const mutationIds = useRef(new Map<string, string>())
+  function mutationId(task: JourneyItem, state: string, text = '', feeling = 'undecided') {
+    const key = JSON.stringify([task.id, task.version, state, text, feeling])
+    if (!mutationIds.current.has(key)) mutationIds.current.set(key, crypto.randomUUID())
+    return mutationIds.current.get(key)!
+  }
   const [previewOpen, setPreviewOpen] = useState(false)
   const [syncTask, setSyncTask] = useState<JourneyItem>()
   const [actionPreview, setActionPreview] = useState<ActionPreview>()
@@ -88,11 +106,25 @@ export function JourneyPage() {
   }
 
   async function advance(task: JourneyItem) {
-    const next: JourneyItem['state'] = task.state === '准备开始' ? '进行中' : task.state === '进行中' ? '已完成' : task.state
+    if (status === 'saving') return
+    if (task.state === '进行中') { setReflectionTask(task); setReflection(''); setStance('undecided'); setStatus(''); return }
+    const next: JourneyItem['state'] = task.state === '准备开始' ? '进行中' : task.state
     if (next === task.state) return
     setStatus('saving')
-    try { await api.updateJourneyTask(task.id, next); await reload(); setStatus('saved') }
+    try { if (task.question_id) await api.updateQuestionAction(task, next, undefined, task.stance || 'undecided', mutationId(task, next)); else await api.updateJourneyTask(task.id, next); await reload(); setStatus('saved') }
     catch { setStatus('error') }
+  }
+
+  async function completeTask() {
+    if (!reflectionTask || status === 'saving') return
+    setStatus('saving')
+    try {
+      if (reflectionTask.question_id) await api.updateQuestionAction(reflectionTask, '已完成', reflection.trim() || undefined, stance, mutationId(reflectionTask, '已完成', reflection.trim(), stance))
+      else await api.updateJourneyTask(reflectionTask.id, '已完成', reflection.trim() || undefined)
+      setReflectionTask(undefined)
+      await reload()
+      setStatus('saved')
+    } catch { setStatus('error') }
   }
 
   async function generatePreview() {
@@ -172,7 +204,10 @@ export function JourneyPage() {
 
   return (
     <div className="journey-experience">
-      <header className="journey-hero"><div><p className="eyebrow">Journey</p><h1>不是更多待办，<br />而是一段正在发生的路。</h1></div><div className="journey-header-actions"><button type="button" className="primary-button" onClick={() => { setCreateOpen(true); setCreateState('idle') }}><Plus /> 添加日程</button><div className="journey-view-switch glass-strong">{([['path','航线',Path],['calendar','日历',CalendarBlank],['footprints','足迹',Footprints]] as const).map(([key,label,Icon]) => <button type="button" key={key} className={view === key ? 'active' : ''} onClick={() => setView(key)}><Icon />{label}</button>)}</div></div></header>
+      <header className="journey-hero"><div><p className="eyebrow">Journey</p><h1>每一步，都可以有陪伴。</h1><p>一起推进眼前的事，也给未来的可能留一点空间。</p></div>{mode === 'action' && <div className="journey-header-actions"><button type="button" className="secondary-button" onClick={() => setDraftsOpen(!draftsOpen)} aria-expanded={draftsOpen}>行动草案</button><button type="button" className="primary-button" onClick={() => { setCreateOpen(true); setCreateState('idle') }}><Plus /> 添加日程</button><div className="journey-view-switch glass-strong">{([['path','航线',Path],['calendar','日历',CalendarBlank],['footprints','足迹',Footprints]] as const).map(([key,label,Icon]) => <button type="button" key={key} className={view === key ? 'active' : ''} onClick={() => setView(key)}><Icon />{label}</button>)}</div></div>}</header>
+      <nav className="journey-mode-switch" aria-label="航程方式">{([['action', '一起推进'], ['future', '和未来聊聊']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={mode === key} onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.set('mode', key); if (key === 'action') next.delete('future'); return next })}>{label}</button>)}</nav>
+      {mode === 'future' ? <FutureWorkspace /> : <>
+      {draftsOpen && <JourneyDrafts onConfirmed={() => void reload()} />}
       {loading && <div className="state-panel glass-card">正在展开你的航程……</div>}
       {error && <div className="state-panel glass-card error">{error}<button type="button" onClick={() => void reload()}>重试</button></div>}
       {!loading && !error && groups.length === 0 && <div className="state-panel glass-card"><Path size={38} /><h2>路还没有开始画</h2><p>从罗盘里选一条猜想，用一个真实行动去验证。</p><Link className="primary-button" to="/compass">去罗盘看看</Link></div>}
@@ -184,15 +219,18 @@ export function JourneyPage() {
           {selectedBranch && <p className="journey-context" aria-label="当前航程目标"><strong>{current?.name}</strong><span>/</span><strong>{activeCompany}</strong><span>/</span><strong>{branchBusiness(selectedBranch)}</strong></p>}
         </section>}
         {view === 'path' && currentJobs.length > 0 && <CollectionProgress jobs={currentJobs} />}
+        {visibleTasks.some(task => task.question_id) && <details className="journey-question-links"><summary>这段航程想了解的问题</summary>{visibleTasks.filter(task => task.question_id).map(task => <p key={task.id}><Link to={`/compass?direction=${encodeURIComponent(task.direction_id || '')}&question=${encodeURIComponent(task.question_id!)}#question-${encodeURIComponent(task.question_id!)}`}>回到原问题 · {task.why || task.title}</Link>{!!task.criteria?.length && <small>观察标准：{task.criteria.join('；')}</small>}</p>)}</details>}
         {view === 'path' && selectedBranch?.status === 'draft' && <section className="draft-branch-panel glass-strong"><p className="eyebrow">Target branch</p><h2>{activeCompany} · {branchBusiness(selectedBranch)}</h2><strong>尚未开始准备</strong><p>{selectedBranch.rationale}</p><p>岗位方向的基础行动会自动复用；确认后只增加这个目标特有的行动。</p><button type="button" className="primary-button" onClick={() => { setBranchState('idle'); setBranchConfirm(selectedBranch.id) }}>开始准备这个目标</button></section>}
-        {view === 'path' && visibleGroup && selectedBranch?.status !== 'draft' && <PathView group={visibleGroup} onAdvance={advance} onPreview={openExternalPreview} onFutureLetter={openFutureLetter} futureState={futureState} futureLetter={futureLetter} />}
+        {view === 'path' && visibleGroup && selectedBranch?.status !== 'draft' && <PathView group={visibleGroup} onAdvance={advance} onPreview={openExternalPreview} onFutureLetter={openFutureLetter} futureState={futureState} futureLetter={futureLetter} workTask={workTask} onWork={task => setWorkTask(previous => previous === task.id ? undefined : task.id)} />}
         {view === 'calendar' && <CalendarView tasks={visibleTasks} onSync={openExternalPreview} />}
         {view === 'footprints' && <FootprintView tasks={visibleTasks} />}
         <p className="mutation-note center" aria-live="polite">{status === 'saving' ? '正在推进……' : status === 'saved' ? '航程已更新。' : status === 'error' ? '这次没有更新成功。' : ''}</p>
       </>}
+      </>}
       {createState === 'saved' && <p className="action-success journey-save-message" role="status">日程已保存到 CareerPilot。</p>}
       {createState === 'error' && <p className="chat-error journey-save-message" role="alert">日程没有保存成功，请重试。</p>}
       {createOpen && <CalendarCreateDialog onClose={() => setCreateOpen(false)} onSave={createEvent} saving={createState === 'saving'} />}
+      {reflectionTask && <ActionReflectionDialog title={reflectionTask.title} value={reflection} saving={status === 'saving'} error={status === 'error'} onChange={setReflection} onClose={() => setReflectionTask(undefined)} onSave={() => void completeTask()} stance={stance} onStanceChange={reflectionTask.question_id ? setStance : undefined} />}
       {branchConfirm && <div className="modal-backdrop"><div className="modal-panel glass-strong" role="dialog" aria-modal="true" aria-label="确认开始目标分支"><Path size={28} /><h2>开始准备这个目标？</h2><p>只会新增目标差异行动，通用主线不会复制。</p>{branchState === 'error' && <p className="chat-error" role="alert">这次没有开始成功，请重试。</p>}<div className="modal-actions"><button type="button" className="text-button" onClick={() => setBranchConfirm(undefined)} disabled={branchState === 'saving'}>取消</button><button type="button" className="primary-button" onClick={() => void activateBranch()} disabled={branchState === 'saving'}>{branchState === 'saving' ? '正在开始…' : '确认开始准备'}</button></div></div></div>}
       {previewOpen && <div className="modal-backdrop"><div className="modal-panel glass-strong" role="dialog" aria-modal="true" aria-label="确认调用外部应用"><CloudArrowUp size={28} /><h2>先预览，再交给其他应用</h2><p>CareerPilot 会先生成操作预览。你确认内容和目标应用后，才会真正执行。</p><div className="preview-row"><span>目标</span><strong>飞书日历</strong></div><div className="preview-row"><span>内容</span><strong>{current?.tasks[0]?.title}</strong></div>{actionPreview && <div className="action-confirmation"><p className="eyebrow">等待你的最终确认</p><small>预览已由后端生成；只有点击确认后才会写入外部应用。</small></div>}{actionState === 'done' && <p className="action-success">已交给飞书日历。</p>}{actionError && <p className="chat-error" role="alert">{actionError}</p>}<div className="modal-actions"><button className="text-button" type="button" onClick={() => { setPreviewOpen(false); setActionPreview(undefined); setActionState('idle'); setActionError('') }}>关闭</button>{!actionPreview && actionState !== 'done' && <button className="primary-button" type="button" onClick={() => void generatePreview()} disabled={actionState === 'previewing'}>{actionState === 'previewing' ? '正在生成…' : '生成预览'}</button>}{actionPreview && actionState !== 'done' && <button className="primary-button" type="button" onClick={() => void confirmAndApply()} disabled={actionState === 'confirming'}>{actionState === 'confirming' ? '正在执行…' : '确认并创建日程'}</button>}</div></div></div>}
     </div>
@@ -276,10 +314,21 @@ function branchBusiness(branch: { business?: string; title: string }) {
     : business
 }
 
-function PathView({ group, onAdvance, onPreview, onFutureLetter, futureState, futureLetter }: { group: { name: string; tasks: JourneyItem[] }; onAdvance: (task: JourneyItem) => void; onPreview: (task: JourneyItem) => void; onFutureLetter: (journeyId: string) => void; futureState: 'idle' | 'loading' | 'error'; futureLetter?: FutureLetter }) {
+function PathView({ group, onAdvance, onPreview, onFutureLetter, futureState, futureLetter, workTask, onWork }: { group: { name: string; tasks: JourneyItem[] }; onAdvance: (task: JourneyItem) => void; onPreview: (task: JourneyItem) => void; onFutureLetter: (journeyId: string) => void; futureState: 'idle' | 'loading' | 'error'; futureLetter?: FutureLetter; workTask?: string; onWork: (task: JourneyItem) => void }) {
   const focus = group.tasks.find((task) => task.state === '进行中') || group.tasks.find((task) => task.state === '准备开始') || group.tasks[0]
   const journeyId = focus.journey_id
-  return <section className="journey-path"><div className="journey-path-main"><aside className="journey-story glass-card"><p className="eyebrow">Why this journey</p><h2>{group.name}</h2><p>{focus.why || '用一次真实行动补充证据，而不是只靠想象判断方向。'}</p><div className="next-milestone"><Sparkle weight="fill" /><span>下一节点</span><strong>{focus.due}</strong></div></aside><article className="focus-action glass-strong"><span className={`state state-${focus.state}`}>{focus.state}</span><p className="eyebrow">One focus action</p><h2>{focus.title}</h2><p>现在只需要看这一件。其他动作仍在航线上，但不会同时占据你的注意力。</p><div className="focus-actions"><button type="button" className="primary-button" onClick={() => void onAdvance(focus)} disabled={focus.state === '已完成'}>{focus.state === '准备开始' ? '开始这一步' : focus.state === '进行中' ? '完成并留下足迹' : '已经完成'} <ArrowRight /></button><button type="button" className="secondary-button" onClick={() => onPreview(focus)}><CloudArrowUp /> 调用其他 App</button></div>{journeyId && <button type="button" className="text-button future-letter-trigger" onClick={() => void onFutureLetter(journeyId)} disabled={futureState === 'loading'}>{futureState === 'loading' ? '正在等未来回信…' : '给未来的我写一句话'}</button>}{futureState === 'error' && <p className="chat-error" role="alert">未来回信暂时没有寄到，请稍后再试。</p>}</article></div>{futureLetter && futureLetter.journey_id === journeyId && <FutureLetterPanel letter={futureLetter} />}<ol className="journey-route">{group.tasks.map((task,index) => <li className={`route-step state-${task.state}`} key={task.id}><span>{index + 1}</span><div><strong>{task.title}</strong><small>{task.state}</small></div></li>)}</ol></section>
+  return <section className="journey-path">
+    <div className="journey-path-main">
+      <aside className="journey-story glass-card"><p className="eyebrow">Why this journey</p><h2>{group.name}</h2><p>{focus.why || '用一次真实行动补充证据，而不是只靠想象判断方向。'}</p><div className="next-milestone"><Sparkle weight="fill" /><span>下一节点</span><strong>{focus.due}</strong></div></aside>
+      <article className="focus-action glass-strong"><span className={`state state-${focus.state}`}>{focus.state}</span><p className="eyebrow">One focus action</p><h2>{focus.title}</h2><p>现在只需要看这一件。其他动作仍在航线上，但不会同时占据你的注意力。</p>
+        <div className="focus-actions"><button type="button" className="primary-button" aria-expanded={workTask === focus.id} onClick={() => onWork(focus)}>一起准备这一步 · 打开工作区</button><button type="button" className="secondary-button" onClick={() => void onAdvance(focus)} disabled={focus.state === '已完成'}>{focus.state === '准备开始' ? '开始这一步' : focus.state === '进行中' ? '完成并留下足迹' : '已经完成'} <ArrowRight /></button><button type="button" className="secondary-button" onClick={() => onPreview(focus)}><CloudArrowUp /> 调用其他 App</button></div>
+        {journeyId && <button type="button" className="text-button future-letter-trigger" onClick={() => void onFutureLetter(journeyId)} disabled={futureState === 'loading'}>{futureState === 'loading' ? '正在等未来回信…' : '给未来的我写一句话'}</button>}{futureState === 'error' && <p className="chat-error" role="alert">未来回信暂时没有寄到，请稍后再试。</p>}
+      </article>
+    </div>
+    {workTask === focus.id && <ActionWorkspace key={focus.id} taskId={focus.id} />}
+    {futureLetter && futureLetter.journey_id === journeyId && <FutureLetterPanel letter={futureLetter} />}
+    <ol className="journey-route">{group.tasks.map((task,index) => <li className={`route-step state-${task.state}`} key={task.id}><span>{index + 1}</span><div><strong>{task.title}</strong><small>{task.state}</small></div></li>)}</ol>
+  </section>
 }
 
 function CalendarView({ tasks, onSync }: { tasks: JourneyItem[]; onSync: (task: JourneyItem) => void }) {

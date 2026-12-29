@@ -30,11 +30,11 @@ describe('core pages', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('renders Home with companion entry, quick thought and Dreaming', async () => {
+  it('renders a personal homepage with one conversation entry and an optional quick note', async () => {
     renderAt('/')
-    expect(await screen.findByRole('heading', { name: /You don't choose a future/ })).toBeInTheDocument()
-    expect(screen.getByLabelText('记录一个小想法')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Dreaming' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /未来的事/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /随手记一个想法/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /最近的变化/ })).toHaveAttribute('href', '/dreaming')
   })
 
   it('keeps Dreaming as a dedicated page', async () => {
@@ -45,7 +45,7 @@ describe('core pages', () => {
 
   it('lets the agent decide the chat support mode', async () => {
     renderAt('/chat')
-    expect(await screen.findByText('泊泊会自己判断如何回应')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '自然聊' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('button', { name: '倾听' })).not.toBeInTheDocument()
   })
 })

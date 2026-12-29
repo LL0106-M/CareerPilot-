@@ -22,7 +22,7 @@ try {
 
 $process = Start-Process `
     -FilePath $python `
-    -ArgumentList "scripts\run_embedding_service.py", "--host", "127.0.0.1", "--port", "8001", "--model", "Qwen/Qwen3-Embedding-0.6B", "--device", "cpu", "--batch-size", "8" `
+    -ArgumentList "scripts\run_embedding_service.py", "--host", "127.0.0.1", "--port", "8001", "--model", "model/Qwen3-Embedding-0.6B", "--device", "cpu", "--batch-size", "8" `
     -WorkingDirectory $projectRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $stdout `

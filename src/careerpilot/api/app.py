@@ -1,4 +1,6 @@
 import hashlib
+import asyncio
+import logging
 import json
 import re
 import sqlite3
@@ -45,6 +47,16 @@ from careerpilot.api.auth import (
     generate_conversation_id,
 )
 from careerpilot.api.dependencies import build_agent_service, build_search_provider
+from careerpilot.api.compass_workspace import build_compass_workspace_router, workspace_errors
+from careerpilot.api.compass_intelligence import build_compass_intelligence_router
+from careerpilot.api.journey_workspaces import build_journey_workspace_router
+from careerpilot.journey.workspaces import JourneyWorkspaceService
+from careerpilot.compass_workspace_service import CompassWorkspaceService
+from careerpilot.compass_research import CompassResearchService
+from careerpilot.compass_web_sources import PublicPageReader
+from careerpilot.compass_idea_suggestions import CompassIdeaSuggestionService
+from careerpilot.compass_question_actions import CompassQuestionActionService
+from careerpilot.rag.retrieval import RagRetriever
 from careerpilot.api.schemas import (
     ActionApplyRequest,
     ActionConfirmRequest,
@@ -52,7 +64,11 @@ from careerpilot.api.schemas import (
     AgentRunResponse,
     ChatRequest,
     ChatResponse,
+    CompassDirectionUpdateRequest,
+    CompassDocumentRequest,
     CompassItemCorrectionRequest,
+    CompassRequirementRequest,
+    DirectionJourneyDraftRequest,
     FutureLetterCreateRequest,
     FutureTakeawayCreateRequest,
     HypothesisDecisionRequest,
@@ -112,7 +128,7 @@ from careerpilot.memory.manual_dreaming import (
     ManualDreamingService,
     collect_recent_evidence,
 )
-from careerpilot.memory.models import MemoryRecord, MemoryStatus, MemoryType
+from careerpilot.memory.models import MemoryRecord, MemorySourceType, MemoryStatus, MemoryType
 from careerpilot.memory.service import MemoryService
 from careerpilot.memory.unified_store import (
     MemoryNotFoundError,
@@ -197,6 +213,8 @@ def create_app(
     manual_dreaming_service: ManualDreamingService | None = None,
     knowledge_collection_processor: KnowledgeCollectionProcessor | None = None,
     future_letter_service: FutureLetterService | None = None,
+    compass_services: tuple | None = None,
+    journey_workspace_service: JourneyWorkspaceService | None = None,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     owned_memory_store: MemoryStore | None = None
@@ -217,7 +235,22 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
+        async def research_worker():
+            while True:
+                try:
+                    await resolve_compass_services()[0].process_one()
+                except Exception:
+                    logging.getLogger(__name__).warning('Compass worker temporarily unavailable')
+                await asyncio.sleep(2)
+        worker = asyncio.create_task(research_worker())
+        try:
+            yield
+        finally:
+            worker.cancel()
+            try:
+                await worker
+            except asyncio.CancelledError:
+                pass
         if owned_memory_store is not None:
             await owned_memory_store.aclose()
         if owned_rag_store is not None:
@@ -243,7 +276,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=resolved_settings.allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept"],
     )
 
@@ -473,6 +506,28 @@ def create_app(
             idea_service = IdeaService(resolve_memory_service())
         return idea_service
 
+    def resolve_compass_services():
+        nonlocal compass_services
+        if compass_services is None:
+            product = resolve_product_store()
+            workspace = CompassWorkspaceService(product, resolve_idea_service(), resolve_memory_service())
+            model = create_reasoning_model(resolved_settings)
+            compass_services = (
+                CompassResearchService(product, retriever=RagRetriever(resolve_rag_store()),
+                    search=build_search_provider(resolved_settings), model=model, page_reader=PublicPageReader()),
+                CompassIdeaSuggestionService(workspace, resolve_memory_service(), model),
+                CompassQuestionActionService(product, model=model),
+            )
+        return compass_services
+
+    def resolve_journey_workspace_service():
+        nonlocal journey_workspace_service
+        if journey_workspace_service is None:
+            services = resolve_compass_services()
+            journey_workspace_service = JourneyWorkspaceService(
+                resolve_product_store(), model=services[2].model, research=services[0])
+        return journey_workspace_service
+
     def resolve_cognitive_store() -> SqliteCognitiveStore:
         nonlocal cognitive_store, owned_cognitive_store
         if cognitive_store is not None:
@@ -647,6 +702,15 @@ def create_app(
         direction_signal, compass_update_batch = _save_chat_direction_signal(
             resolve_product_store(), identity.owner_id, result
         )
+        compass_record = resolve_product_store().record_compass_conversation(
+            identity.owner_id,
+            result.run_id,
+            direction_id=(
+                compass_update_batch.get("direction_id")
+                if compass_update_batch is not None
+                else None
+            ),
+        )
         _project_chat_episode(
             resolve_product_store(), identity.owner_id, result, compass_update_batch
         )
@@ -656,7 +720,9 @@ def create_app(
                 identity.owner_id,
                 purpose="job_opportunity",
             )
-        return _chat_response(result, direction_signal, compass_update_batch)
+        return _chat_response(
+            result, direction_signal, compass_update_batch, compass_record
+        )
 
     @app.post("/v1/chat/stream")
     async def stream_chat(
@@ -707,6 +773,15 @@ def create_app(
                         direction_signal, compass_update_batch = _save_chat_direction_signal(
                             resolve_product_store(), identity.owner_id, result
                         )
+                        compass_record = resolve_product_store().record_compass_conversation(
+                            identity.owner_id,
+                            result.run_id,
+                            direction_id=(
+                                compass_update_batch.get("direction_id")
+                                if compass_update_batch is not None
+                                else None
+                            ),
+                        )
                         _project_chat_episode(
                             resolve_product_store(),
                             identity.owner_id,
@@ -720,7 +795,10 @@ def create_app(
                                 purpose="job_opportunity",
                             )
                         payload = _chat_response(
-                            result, direction_signal, compass_update_batch
+                            result,
+                            direction_signal,
+                            compass_update_batch,
+                            compass_record,
                         ).model_dump(
                             mode="json", exclude_none=True
                         )
@@ -839,10 +917,13 @@ def create_app(
     @app.post("/v1/me/directions/{direction_id}/journey", status_code=201)
     async def start_direction_journey(
         direction_id: str,
+        body: DirectionJourneyDraftRequest | None = None,
         identity: Identity = Depends(resolve_identity),
     ) -> dict[str, object]:
         journey = resolve_product_store().start_direction_journey(
-            identity.owner_id, direction_id
+            identity.owner_id,
+            direction_id,
+            body.model_dump() if body is not None else None,
         )
         if journey is None:
             raise HTTPException(status_code=404, detail="direction not found")
@@ -1427,9 +1508,13 @@ def create_app(
                 authorization=body.authorization,
                 sensitivity=body.sensitivity,
                 related_goal_memory_id=body.related_goal_memory_id,
+                request_id=body.request_id,
+                source_type=MemorySourceType.MANUAL,
             )
         except IdeaStorageDeniedError as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except MemoryNotFoundError as error:
             raise HTTPException(status_code=404, detail="related memory not found") from error
         return _idea_payload(item, resolve_memory_service())
@@ -1573,6 +1658,159 @@ def create_app(
 
     # ----- Owner-scoped product state -------------------------------------
 
+    @app.get("/v1/me/compass")
+    async def get_compass(
+        identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        payload = resolve_product_store().compass_home(identity.owner_id)
+        payload["recent_ideas"] = [
+            _idea_payload(item, resolve_memory_service())
+            for item in resolve_idea_service().list(identity.owner_id)[:3]
+        ]
+        return payload
+
+    @app.get("/v1/me/compass/directions/{direction_id}")
+    async def get_compass_direction(
+        direction_id: str,
+        identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        payload = resolve_product_store().get_compass_direction(
+            identity.owner_id, direction_id
+        )
+        if payload is None:
+            raise HTTPException(status_code=404, detail="direction not found")
+        sources: list[dict[str, object]] = []
+        branches = payload.get("branches", [])
+        branch_rows = branches if isinstance(branches, list) else []
+        companies: dict[str, list[str]] = {}
+        for branch in branch_rows:
+            if isinstance(branch, dict) and str(branch.get("company", "")).strip():
+                companies.setdefault(str(branch["company"]).strip(), []).append(str(branch["id"]))
+        for row in resolve_rag_store().list_documents_for_domains(
+            ("job_source",), limit=100
+        ):
+            try:
+                metadata = json.loads(str(row["metadata_json"] or "{}"))
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if str(metadata.get("direction_id") or "") != direction_id:
+                continue
+            sources.append(
+                {
+                    "id": row["id"],
+                    "branch_id": metadata.get("compass_branch_id"),
+                    "title": row["title"],
+                    "publisher": metadata.get("publisher") or "来源网页",
+                    "url": row["source_uri"],
+                    "excerpt": str(row["text"] or "")[:500],
+                    "updated_at": row["fetched_at"] or row["published_at"] or "",
+                    "match_type": "candidate_target",
+                    **_job_source_details(str(row["text"] or ""), metadata),
+                }
+            )
+        exact_ids = {str(item["id"]) for item in sources}
+        for row in resolve_rag_store().list_documents_for_domains(
+            ("job_opportunity",), limit=100
+        ):
+            if str(row["id"]) in exact_ids:
+                continue
+            try:
+                metadata = json.loads(str(row["metadata_json"] or "{}"))
+            except (TypeError, json.JSONDecodeError):
+                continue
+            company = str(metadata.get("organization") or "").strip()
+            if company not in companies:
+                continue
+            sources.append(
+                {
+                    "id": row["id"],
+                    "branch_id": None,
+                    "target_ids": companies[company],
+                    "title": row["title"],
+                    "publisher": company or "岗位资料",
+                    "url": row["source_uri"],
+                    "excerpt": str(row["text"] or "")[:500],
+                    "updated_at": row["fetched_at"] or row["published_at"] or "",
+                    "match_type": "same_company",
+                    **_job_source_details(str(row["text"] or ""), metadata),
+                }
+            )
+            if len(sources) >= 8:
+                break
+        payload["job_sources"] = sources
+        payload["dossiers"] = resolve_product_store().compass_dossiers.list_for_direction(
+            identity.owner_id, direction_id
+        )
+        return payload
+
+    @app.post(
+        "/v1/me/compass/directions/{direction_id}/targets/{target_id}/documents", status_code=201
+    )
+    async def add_compass_document(
+        direction_id: str, target_id: str, body: CompassDocumentRequest,
+        identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        try:
+            return resolve_product_store().compass_dossiers.add_document(
+                identity.owner_id, direction_id, target_id, **body.model_dump()
+            )
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.post("/v1/me/compass/directions/{direction_id}/targets/{target_id}/research")
+    async def research_compass_target(
+        direction_id: str, target_id: str, identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        product = resolve_product_store()
+        try:
+            job_id = product.queue_target_research(identity.owner_id, direction_id, target_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        result = await resolve_knowledge_collection_processor().process_for_owner(
+            identity.owner_id, purpose="job_opportunity", limit=1, collection_job_id=job_id,
+        )
+        job = next(item for item in product.list_collection_jobs(identity.owner_id, direction_id)
+                   if item["id"] == job_id)
+        return {"processed": result.processed, "saved": result.saved, "job": job}
+
+    @app.put("/v1/me/compass/directions/{direction_id}/targets/{target_id}/requirements/{requirement_id}")
+    async def save_compass_requirement(
+        direction_id: str, target_id: str, requirement_id: str, body: CompassRequirementRequest,
+        identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        try:
+            return resolve_product_store().compass_dossiers.save_assessment(
+                identity.owner_id, direction_id, target_id, requirement_id, **body.model_dump()
+            )
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+
+    @app.patch("/v1/me/compass/directions/{direction_id}")
+    async def update_compass_direction(
+        direction_id: str,
+        body: CompassDirectionUpdateRequest,
+        identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        with workspace_errors():
+            payload = resolve_product_store().update_compass_direction(
+                identity.owner_id, direction_id, **body.model_dump(exclude_unset=True),
+            )
+        if payload is None:
+            raise HTTPException(status_code=404, detail="direction not found")
+        return payload
+
+    @app.post("/v1/me/compass/directions/{direction_id}/journey-draft")
+    async def create_direction_journey_draft(
+        direction_id: str,
+        identity: Identity = Depends(resolve_identity),
+    ) -> dict[str, object]:
+        payload = resolve_product_store().build_direction_journey_draft(
+            identity.owner_id, direction_id
+        )
+        if payload is None:
+            raise HTTPException(status_code=404, detail="confirmed direction not found")
+        return payload
+
     @app.get("/v1/me/dashboard")
     async def get_dashboard(
         identity: Identity = Depends(resolve_identity),
@@ -1651,10 +1889,11 @@ def create_app(
         body: JourneyUpdateRequest,
         identity: Identity = Depends(resolve_identity),
     ) -> dict[str, str]:
-        if not resolve_product_store().update_task(
-            identity.owner_id, task_id, body.state, body.reflection
-        ):
-            raise HTTPException(status_code=404, detail="task not found")
+        with workspace_errors():
+            if not resolve_product_store().update_task(
+                identity.owner_id, task_id, body.state, body.reflection
+            ):
+                raise HTTPException(status_code=404, detail="task not found")
         return {"status": "ok"}
 
     @app.post("/v1/me/journeys/{journey_id}/future-letter", status_code=201)
@@ -1860,6 +2099,18 @@ def create_app(
             "retryable": receipt.retryable,
         }
 
+    app.include_router(build_compass_workspace_router(
+        resolve_identity=resolve_identity, resolve_product_store=resolve_product_store,
+        resolve_idea_service=resolve_idea_service, resolve_memory_service=resolve_memory_service,
+        resolve_compass_services=resolve_compass_services,
+    ))
+    app.include_router(build_journey_workspace_router(
+        resolve_identity=resolve_identity, resolve_service=resolve_journey_workspace_service,
+    ))
+    app.include_router(build_compass_intelligence_router(
+        resolve_identity=resolve_identity, resolve_services=resolve_compass_services,
+    ))
+
     if resolved_settings.frontend_dist_path is not None:
 
         @app.api_route(
@@ -1878,6 +2129,52 @@ def create_app(
         )
 
     return app
+
+
+def _job_source_details(
+    text: str, metadata: dict[str, object]
+) -> dict[str, object]:
+    sections: dict[str, list[str]] = {}
+    current = ""
+    paragraphs: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        heading = re.match(r"^#{1,6}\s+(.+)$", line)
+        if heading:
+            current = heading.group(1).strip()
+            sections.setdefault(current, [])
+            continue
+        cleaned = re.sub(r"^[-*•]\s*", "", line).strip()
+        if current:
+            sections.setdefault(current, []).append(cleaned)
+        else:
+            paragraphs.append(cleaned)
+
+    def section_values(*keywords: str) -> list[str]:
+        values: list[str] = []
+        for heading, items in sections.items():
+            if any(keyword in heading for keyword in keywords):
+                values.extend(items)
+        return values
+
+    summary_items = section_values("岗位概述", "职位概述", "岗位介绍")
+    responsibilities = section_values("职责", "工作内容")
+    requirements = section_values("任职要求", "岗位要求", "能力要求", "应聘条件")
+    result: dict[str, object] = {}
+    summary = summary_items[0] if summary_items else (paragraphs[0] if paragraphs else "")
+    if summary:
+        result["summary"] = summary
+    if responsibilities:
+        result["responsibilities"] = responsibilities
+    if requirements:
+        result["requirements"] = requirements
+    for key in ("location", "experience", "department"):
+        value = metadata.get(key)
+        if isinstance(value, str) and value.strip():
+            result[key] = value.strip()
+    return result
 
 
 def _row_to_job(row) -> dict[str, object]:
@@ -2152,6 +2449,7 @@ def _chat_response(
     result: ChatResult,
     stored_direction_signal: dict[str, object] | None = None,
     compass_update_batch: dict[str, object] | None = None,
+    compass_record: dict[str, object] | None = None,
 ) -> ChatResponse:
     direction_signal = None
     if stored_direction_signal is not None:
@@ -2186,6 +2484,11 @@ def _chat_response(
         memory_ids=result.memory_ids,
         direction_signal=direction_signal,
         compass_update_batch=compass_update_batch,
+        compass_record=(
+            compass_record
+            if compass_record is not None and compass_record.get("direction_id")
+            else None
+        ),
     )
 
 

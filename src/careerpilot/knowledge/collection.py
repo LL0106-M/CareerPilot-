@@ -42,10 +42,11 @@ class KnowledgeCollectionProcessor:
         self._search = search
 
     async def process_for_owner(
-        self, owner_id: str, *, purpose: str, limit: int = 3
+        self, owner_id: str, *, purpose: str, limit: int = 3,
+        collection_job_id: str | None = None,
     ) -> CollectionRunResult:
         jobs = self._product.claim_collection_jobs(
-            owner_id, purpose=purpose, limit=limit
+            owner_id, purpose=purpose, limit=limit, collection_job_id=collection_job_id,
         )
         saved_total = 0
         for job in jobs:
@@ -90,7 +91,8 @@ class KnowledgeCollectionProcessor:
             parsed = urlsplit(source.url.strip())
             if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                 continue
-            record_id = f"collected-{hashlib.sha256(source.url.encode()).hexdigest()[:20]}"
+            identity = f"{job['id']}|{source.url}"
+            record_id = f"collected-{hashlib.sha256(identity.encode()).hexdigest()[:24]}"
             metadata: dict[str, object] = {
                 "publisher": source.site_name or "来源网页",
                 "collection_job_id": job["id"],

@@ -7,6 +7,23 @@ import { AuthProvider } from '../../auth/AuthProvider'
 import { LoginPage } from './LoginPage'
 
 describe('LoginPage', () => {
+  it('uses a light auth backdrop and a sans-serif Chinese heading', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'authentication required' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ))
+
+    render(<MemoryRouter initialEntries={['/login']}><AuthProvider><Routes><Route path="/login" element={<LoginPage />} /></Routes></AuthProvider></MemoryRouter>)
+
+    const heading = await screen.findByRole('heading', { name: '欢迎回来' })
+    const page = screen.getByRole('main')
+
+    expect(getComputedStyle(page).backgroundColor).toBe('rgb(227, 233, 229)')
+    expect(getComputedStyle(heading).fontFamily).not.toMatch(/Georgia|Songti|serif/i)
+  })
+
   it('submits username-or-email, password and remember-me then enters the app', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'authentication required' }), { status: 401, headers: { 'Content-Type': 'application/json' } }))

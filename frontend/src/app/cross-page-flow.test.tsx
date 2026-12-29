@@ -25,6 +25,8 @@ it('keeps the user intent while moving from home chat into the connected product
       ? { id: 'a1', username: '泊泊用户', email: 'pilot@example.com' }
       : url === '/v1/me/conversations'
         ? { items: [] }
+        : url === '/v1/me/compass/workspace'
+          ? { mode: 'empty', directions: [], records: [], recent_ideas: [], focus_question: '先找到一个值得验证的方向' }
         : { hypotheses: [], journey: [], ideas: [], dreaming: [], memories: [] }
     return Promise.resolve(new Response(JSON.stringify(payload), {
       status: 200, headers: { 'Content-Type': 'application/json' },
@@ -41,10 +43,11 @@ it('keeps the user intent while moving from home chat into the connected product
   await user.click(screen.getByRole('button', { name: '发送' }))
   expect(await screen.findByText('我们先收集一条真实证据。')).toBeInTheDocument()
 
-  await user.click(screen.getByRole('link', { name: '罗盘' }))
-  expect(await screen.findByRole('heading', { name: '你正在靠近的方向' })).toBeInTheDocument()
-  await user.click(screen.getByRole('link', { name: '航程' }))
-  expect(await screen.findByRole('heading', { name: /一段正在发生的路/ })).toBeInTheDocument()
-  await user.click(screen.getByRole('link', { name: '知识库' }))
-  expect(await screen.findByRole('heading', { name: '知识库' })).toBeInTheDocument()
-}, 15_000)
+  await user.click(screen.getByRole('link', { name: '探索方向' }))
+  expect(await screen.findByRole('heading', { name: '罗盘' }, { timeout: 5000 })).toBeInTheDocument()
+  await user.click(screen.getByRole('link', { name: '我的行动' }))
+  expect(await screen.findByRole('heading', { name: '每一步，都可以有陪伴。' }, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.getByRole('navigation', { name: '航程方式' })).toBeInTheDocument()
+  await user.click(screen.getByRole('link', { name: '资料库' }))
+  expect(await screen.findByRole('heading', { name: '知识库' }, { timeout: 5000 })).toBeInTheDocument()
+}, 30_000)

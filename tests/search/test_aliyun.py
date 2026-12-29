@@ -162,6 +162,25 @@ async def test_search_skips_malformed_events_and_deduplicates_fragment_urls() ->
 
 
 @pytest.mark.asyncio
+async def test_openai_search_preserves_real_search_info_sources():
+    def handler(request):
+        return httpx.Response(200, json={
+            'id': 'real-sources', 'choices': [{'message': {'content': 'summary'}}],
+            'search_info': {'search_results': [
+                {'url': 'https://example.org/job#fragment', 'title': '岗位', 'snippet': '负责需求分析'},
+                {'url': 'https://example.org/job', 'title': '重复'},
+            ]},
+        })
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = AliyunWebSearchProvider(api_key='secret', base_url='https://example.org/v1',
+            model='configured-model', api_mode='openai', client=client)
+        result = await provider.search('公开岗位')
+    assert len(result.sources) == 1
+    assert result.sources[0].snippet == '负责需求分析'
+    assert result.partial is False
+
+
+@pytest.mark.asyncio
 async def test_search_converts_http_failures_to_sanitized_domain_error() -> None:
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"message": "secret rejected"})

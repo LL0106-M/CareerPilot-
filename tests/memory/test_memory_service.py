@@ -157,6 +157,36 @@ def test_search_combines_semantic_recall_with_memory_governance(tmp_path) -> Non
     assert result.relevance[stored.id] > 0
 
 
+def test_configurable_candidate_pool_can_recall_memory_older_than_default_window(tmp_path) -> None:
+    store = SqliteUnifiedMemoryStore(tmp_path / "memory.db")
+    default = MemoryService(store)
+    oldest = default.create_explicit(
+        owner_id="u1",
+        memory_type=MemoryType.FACT,
+        content="the unique cedar benchmark marker",
+    )
+    for index in range(200):
+        default.create_explicit(
+            owner_id="u1",
+            memory_type=MemoryType.FACT,
+            content=f"unrelated recent memory {index}",
+        )
+
+    truncated = default.search_context(
+        owner_id="u1",
+        query="cedar",
+        purpose=MemoryQueryPurpose.REVIEW,
+    )
+    expanded = MemoryService(store, candidate_pool_limit=1000).search_context(
+        owner_id="u1",
+        query="cedar",
+        purpose=MemoryQueryPurpose.REVIEW,
+    )
+
+    assert oldest.id not in {item.id for item in truncated.records}
+    assert oldest.id in {item.id for item in expanded.records}
+
+
 def test_broad_recall_does_not_implicitly_unlock_sensitive_memory(tmp_path) -> None:
     memories = service(tmp_path)
     ordinary = memories.create_explicit(

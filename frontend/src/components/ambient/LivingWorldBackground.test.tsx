@@ -13,4 +13,13 @@ describe('LivingWorldBackground', () => {
     expect(frame).toHaveAttribute('tabindex', '-1')
     expect(frame.closest('.living-world-background')).toBeInTheDocument()
   })
+
+  it('uses a light mountain atmosphere without hiding the animated 3D world', () => {
+    render(<LivingWorldBackground />)
+
+    const frame = screen.getByTitle('CareerPilot Living World background')
+    const background = frame.closest('.living-world-background')
+    expect(getComputedStyle(background!).backgroundColor).toBe('rgb(227, 233, 229)')
+    expect(getComputedStyle(frame).opacity).toBe('0.76')
+  })
 })

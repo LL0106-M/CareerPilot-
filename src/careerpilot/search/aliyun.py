@@ -95,12 +95,22 @@ class AliyunWebSearchProvider:
         )
         response.raise_for_status()
         body = response.json()
+        sources: list[WebSearchSource] = []
+        seen_urls: set[str] = set()
+        malformed = False
+        for item in _source_items(body) if isinstance(body, dict) else ():
+            source = _parse_source(item)
+            if source is None:
+                malformed = True
+            elif source.url not in seen_urls:
+                sources.append(source)
+                seen_urls.add(source.url)
         return WebSearchResponse(
             answer=_choice_text(body).strip() if isinstance(body, dict) else "",
-            sources=(),
+            sources=tuple(sources),
             strategy=strategy,
             request_id=(body.get("id") if isinstance(body, dict) else None),
-            partial=True,
+            partial=malformed or not sources,
         )
 
     def _request_payload(self, query: str, strategy: SearchStrategy) -> dict[str, Any]:

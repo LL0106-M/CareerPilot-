@@ -1,100 +1,105 @@
-import { ArrowLeft, ArrowRight, CheckCircle, Compass, Path, PencilSimple, X } from '@phosphor-icons/react'
-import { useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, ArrowSquareOut, CheckCircle, Clock, Compass, Path, X } from '@phosphor-icons/react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
 
-import { api } from '../../data/api'
-import { useDashboard } from '../../hooks/useDashboard'
-
-const roleProfiles: Record<string, { daily: string; scene: string; appeal: string; cost: string }> = {
-  '食品研发': { daily: '配方测试、样品评价、数据记录、原料调整和试产跟进。', scene: '实验室、打样间与工厂试产现场，需要在细节和协作之间来回切换。', appeal: '能看到原料和配方逐步变成具体产品。', cost: '前期会有较多重复实验、记录和失败后的重新调整。' },
-  '质量与食品安全': { daily: '制定与执行质量标准、检查生产过程、处理异常并整理合规记录。', scene: '实验室、生产现场和办公室之间切换，强调规范、证据与责任边界。', appeal: '工作目标清楚，能够直接守住产品安全底线。', cost: '需要持续关注细节，也可能面对突发异常和较强责任压力。' },
-  '生产工艺': { daily: '优化生产流程、跟进设备参数、处理现场问题并推动稳定量产。', scene: '主要在工厂和生产线，与研发、设备和质量团队密切协作。', appeal: '问题具体，改善结果能直接反映在效率和产品稳定性上。', cost: '现场节奏快，可能需要适应轮班或临时问题。' },
-}
+import { api, type CompassDirectionDetail, type DirectionJourneyDraft } from '../../data/api'
+import { TargetDossier } from './TargetDossier'
 
 export function CompassDetailPage() {
-  const { directionId } = useParams()
-  const { data, error, loading, reload } = useDashboard()
+  const { directionId = '' } = useParams()
+  const [data, setData] = useState<CompassDirectionDetail>()
   const [selectedBranchId, setSelectedBranchId] = useState('')
-  const [journeyOpen, setJourneyOpen] = useState(false)
-  const [journeyState, setJourneyState] = useState<'idle' | 'saving' | 'error'>('idle')
-  const direction = (data?.directions || []).find((item) => item.id === directionId)
-  const branches = useMemo(() => (data?.direction_branches || []).filter((item) => item.direction_id === directionId && item.status !== 'archived'), [data?.direction_branches, directionId])
-  const selectedBranch = branches.find((item) => item.id === selectedBranchId) || branches[0]
-  const summary = (data?.direction_summaries || []).find((item) => item.direction_id === directionId)
-  const currentJourney = (data?.journeys || []).find((item) => item.direction_id === directionId)
-  const evidence = (data?.direction_evidence || []).filter((item) => item.direction_id === directionId && (!selectedBranch || !item.branch_id || item.branch_id === selectedBranch.id))
-  const profile = roleProfiles[selectedBranch?.role || ''] || {
-    daily: '理解真实需求、完成核心工作，并和相关团队持续协作推进。',
-    scene: selectedBranch?.location || '具体工作现场还需要继续了解。',
-    appeal: '可以把已有的专业能力转化成更具体的工作成果。',
-    cost: '真实节奏、协作方式和重复性仍然需要亲自验证。',
-  }
+  const [draft, setDraft] = useState<DirectionJourneyDraft>()
+  const [dialogState, setDialogState] = useState<'idle' | 'loading' | 'saving' | 'error'>('idle')
+  const [error, setError] = useState('')
 
-  async function startJourney() {
-    if (!direction) return
-    setJourneyState('saving')
+  useEffect(() => {
+    let live = true
+    api.getCompassDirection(directionId).then((value) => live && setData(value)).catch(() => live && setError('没有加载到这个方向。'))
+    return () => { live = false }
+  }, [directionId])
+
+  const branch = useMemo(() => data?.branches.find((item) => item.id === selectedBranchId) || data?.branches[0], [data, selectedBranchId])
+  async function openDraft(requirement?: string) {
+    setDialogState('loading')
     try {
-      await api.startDirectionJourney(direction.id)
-      await reload()
-      setJourneyOpen(false)
-      setJourneyState('idle')
-    } catch {
-      setJourneyState('error')
-    }
+      const value = await api.createDirectionJourneyDraft(directionId)
+      setDraft(requirement ? { ...value, question: `我能否满足：${requirement}？`, action: `针对“${requirement}”，整理一段相关经历或完成一个小验证。`, completion_criteria: ['记录具体过程和结果', '与岗位原文对照', '更新罗盘中的经历判断'] } : value)
+      setDialogState('idle')
+    } catch { setDialogState('error') }
+  }
+  async function confirmDraft() {
+    if (!draft) return
+    setDialogState('saving')
+    try {
+      const result = await api.startDirectionJourney(directionId, draft)
+      setData((current) => current ? { ...current, recent_journey: result.journey } : current)
+      setDraft(undefined)
+      setDialogState('idle')
+    } catch { setDialogState('error') }
   }
 
-  if (loading) return <div className="compass-document state-panel">正在整理方向档案……</div>
-  if (error && !data) return <div className="compass-document state-panel"><p>{error}</p><button type="button" onClick={() => void reload()}>重试</button></div>
-  if (!direction) return <div className="compass-document state-panel"><h1>没有找到这个方向</h1><Link to="/compass">返回罗盘</Link></div>
+  if (!data && !error) return <div className="compass-state">正在读取方向…</div>
+  if (!data) return <div className="compass-state"><p>{error}</p><Link to="/compass">返回罗盘</Link></div>
+  const evidence = data.evidence.filter((item) => !branch || !item.branch_id || item.branch_id === branch.id)
+  const verifiedEvidence = evidence.filter((item) => item.status !== 'unknown')
+  const unknowns = evidence.filter((item) => item.status === 'unknown')
+  const sources = data.job_sources.filter((item) => !branch || (item.target_ids ? item.target_ids.includes(branch.id) : !item.branch_id || item.branch_id === branch.id))
+  const dossier = data.dossiers?.find((item) => item.target_id === branch?.id)
 
-  return <div className="compass-document">
-    <header className="direction-document-head">
+  return <div className="compass-detail-v2">
+    <header className="compass-detail-head glass-panel">
       <Link to="/compass"><ArrowLeft /> 返回罗盘</Link>
-      <p className="eyebrow">罗盘 / {direction.label}</p>
-      <h1>{direction.label}</h1>
-      <p>{summary?.reason || '从你已经确认的线索出发，看看这个方向包含哪些不同的工作现场。'}</p>
-      <div className="branch-tabs" aria-label="岗位分支">
-        {branches.length ? branches.map((branch) => <button type="button" className={selectedBranch?.id === branch.id ? 'active' : ''} key={branch.id} onClick={() => setSelectedBranchId(branch.id)}>{branch.role || [branch.company, branch.business].filter(Boolean).join('｜')}</button>) : <span>岗位分支正在整理</span>}
-      </div>
+      <div><p className="eyebrow"><Compass /> 方向详情</p><h1>{data.direction.label}</h1><p>{branch ? [branch.company, branch.business, branch.role].filter(Boolean).join(' · ') : `来源：“${data.source.quote}”`}</p></div>
+      <div className="detail-score"><strong>{data.branches.length}</strong><span>业务目标</span><strong>{dossier?.documents.length || 0}</strong><span>关联 JD</span></div>
     </header>
 
-    <main className="direction-document-body">
-      <article className="role-editorial">
-        <p className="section-kicker">{selectedBranch?.role || direction.label}</p>
-        <h2>这份工作日常在做什么</h2>
-        <p className="role-lede">{profile.daily}</p>
-        <div className="role-facts">
-          <section><small>工作现场</small><h3>真实环境与协作</h3><p>{profile.scene}</p></section>
-          <section><small>可能喜欢的部分</small><h3>能获得什么</h3><p>{profile.appeal}</p></section>
-          <section><small>可能消耗人的部分</small><h3>需要提前知道</h3><p>{profile.cost}</p></section>
-        </div>
-      </article>
+    <main className="compass-detail-grid">
+      <section className="detail-targets glass-panel">
+        <header><p className="section-kicker">目标岗位</p><span>{data.branches.length} 个</span></header>
+        <div className="target-tabs">{data.branches.map((item) => <button key={item.id} className={branch?.id === item.id ? 'active' : ''} onClick={() => setSelectedBranchId(item.id)}>{[item.company, item.business].filter(Boolean).join(' · ') || item.role}</button>)}</div>
+        {branch ? <motion.div key={branch.id} className="target-brief" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <div className="target-meta"><span>{branch.company}</span><span>{branch.business}</span><span>{branch.location || '地点待确认'}</span></div>
+          <TargetDossier key={`${directionId}:${branch.id}`} directionId={directionId} targetId={branch.id} targetLabel={[branch.company, branch.business, branch.role].filter(Boolean).join(' · ')} dossier={dossier} records={data.records} onReload={async () => { setData(await api.getCompassDirection(directionId)) }} onValidate={(requirement) => void openDraft(requirement)} />
+        </motion.div> : <p className="compass-empty-copy">还没有具体目标。先添加公司、业务或岗位，再做验证。</p>}
+      </section>
 
-      <aside className="direction-relation">
-        <p className="section-kicker"><Compass /> 你与这个岗位的关系</p>
-        <h2>为什么它可能适合你</h2>
-        <div className="evidence-list">
-          {evidence.filter((item) => item.kind === 'support').map((item) => <div key={item.id}><CheckCircle /><p><strong>{item.content}</strong><small>{item.source_kind === 'system' ? '系统理解，待确认' : '来自你的明确表达'}</small></p></div>)}
-          {!evidence.some((item) => item.kind === 'support') && <div><CheckCircle /><p><strong>{direction.reason}</strong><small>来自你的明确表达</small></p></div>}
-        </div>
-        <h3>还不能确定</h3>
-        <ul>{evidence.filter((item) => item.kind === 'unknown').map((item) => <li key={item.id}>{item.content}</li>)}<li>{summary?.unknown_question || '是否喜欢这份工作的真实日常与协作方式'}</li></ul>
-        <div className="direction-detail-actions">
-          {currentJourney
-            ? <Link className="primary-button" to="/journey"><Path /> 查看正在进行的航程</Link>
-            : <button type="button" className="primary-button" onClick={() => setJourneyOpen(true)}><Path /> 用一次行动验证</button>}
-          <Link to="/chat" state={{ draft: `我想修正罗盘对“${direction.label}”的理解：` }}><PencilSimple /> 修正系统的理解</Link>
-        </div>
-      </aside>
+      <section className="detail-records glass-panel">
+        <header><p className="section-kicker">你在对话里提到的</p><span>{data.records.length} 条</span></header>
+        {data.records.slice(0, 5).map((record) => <article key={record.id}><span>{record.kind === 'concern' ? '顾虑' : record.kind === 'research' ? '资料需求' : '决定'}</span><p>{record.content}</p></article>)}
+        {!data.records.length && <p className="compass-empty-copy">后续关于这个岗位的顾虑、问题和决定会继续沉淀到这里。</p>}
+      </section>
+
+      <section className="detail-sources glass-panel">
+        <header><p className="section-kicker">参考资料 · 尚未关联到目标</p><span>{sources.length} 条</span></header>
+        {sources.map((source) => <article key={source.id}><div><strong>{source.title}</strong><small>{source.match_type === 'same_company' ? '同公司参考 · 不代表当前业务' : '搜索线索 · 岗位归属待核实'} · {source.publisher}</small><p>{source.excerpt}</p></div><a href={source.url} target="_blank" rel="noreferrer" aria-label={`打开来源 ${source.title}`}><ArrowSquareOut /></a></article>)}
+        {!sources.length && <p className="compass-empty-copy">暂无参考资料。可先补充你已找到的 JD。</p>}
+      </section>
+
+      <section className="detail-evidence glass-panel">
+        <header><p className="section-kicker"><CheckCircle /> 你的匹配证据</p><span>{verifiedEvidence.length} 条</span></header>
+        {verifiedEvidence.map((item) => <article key={item.id}><i className={item.status} /><div><strong>{item.content}</strong><small>{item.source_quote || '已有记录，需结合具体岗位要求核对'}</small></div></article>)}
+        {!verifiedEvidence.length && <p className="compass-empty-copy">还没有可证明匹配度的经历证据。可以从对话记录中补一段最相关的项目经历。</p>}
+      </section>
+
+      <section className="detail-questions glass-panel">
+        <p className="section-kicker">待验证缺口</p>
+        <h2>{unknowns[0]?.content || data.open_questions[0]}</h2>
+        {data.recent_journey ? <Link className="primary-button" to="/journey"><Path /> 查看航程</Link> : <button className="primary-button" onClick={() => void openDraft()} disabled={dialogState === 'loading'}><Path /> {dialogState === 'loading' ? '生成中…' : '验证这个方向'}</button>}
+        {dialogState === 'error' && !draft && <p role="alert">未能生成验证行动，请重试。</p>}
+      </section>
     </main>
 
-    {journeyOpen && <div className="modal-backdrop"><div className="journey-confirm-sheet" role="dialog" aria-modal="true" aria-label="确认验证行动">
-      <button className="sheet-close" type="button" aria-label="关闭" onClick={() => setJourneyOpen(false)}><X /></button>
-      <p className="eyebrow">这次想回答的问题</p><h2>{summary?.unknown_question || `我是否喜欢“${direction.label}”的真实工作方式？`}</h2>
-      <div><small>建议的第一次行动</small><p>{summary?.next_validation || `找一位从业者或一份真实岗位材料，完成一次针对“${selectedBranch?.role || direction.label}”的工作拆解。`}</p></div>
-      <div><small>做到这里就够了</small><p>写下一个喜欢的部分、一个消耗的部分和一个意外发现。</p></div>
-      {journeyState === 'error' && <p role="alert">航程没有创建成功，请重试。</p>}
-      <footer><Link to="/chat" state={{ draft: `我想修改“${direction.label}”的验证行动：` }}>修改行动</Link><button type="button" className="primary-button" onClick={() => void startJourney()} disabled={journeyState === 'saving'}>{journeyState === 'saving' ? '正在开始…' : <>开始这段航程 <ArrowRight /></>}</button></footer>
-    </div></div>}
+    {createPortal(<AnimatePresence>{draft && <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><motion.div className="journey-draft-sheet" role="dialog" aria-modal="true" aria-label="编辑验证行动" initial={{ y: 30 }} animate={{ y: 0 }}>
+      <button className="sheet-close" aria-label="关闭" onClick={() => setDraft(undefined)}><X /></button>
+      <p className="eyebrow">验证草案</p><h2>{draft.question}</h2>
+      <label>验证行动<textarea aria-label="验证行动" value={draft.action} onChange={(event) => setDraft({ ...draft, action: event.target.value })} /></label>
+      <label className="time-budget"><Clock /> 时间<input aria-label="时间预算" type="number" min="10" max="240" value={draft.time_budget_minutes} onChange={(event) => setDraft({ ...draft, time_budget_minutes: Number(event.target.value) })} />分钟</label>
+      <div className="criteria-list">{draft.completion_criteria.map((item) => <span key={item}><CheckCircle /> {item}</span>)}</div>
+      {dialogState === 'error' && <p role="alert">操作失败，请重试。</p>}
+      <footer><button className="primary-button" onClick={() => void confirmDraft()} disabled={dialogState === 'saving'}>{dialogState === 'saving' ? '正在加入…' : <>加入航程 <ArrowRight /></>}</button></footer>
+    </motion.div></motion.div>}</AnimatePresence>, document.body)}
   </div>
 }

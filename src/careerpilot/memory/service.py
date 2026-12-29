@@ -51,9 +51,11 @@ class MemoryService:
         self,
         store: SqliteUnifiedMemoryStore,
         embedder: MemoryEmbeddingProvider | None = None,
+        candidate_pool_limit: int = 200,
     ) -> None:
         self.store = store
         self._embedder = embedder
+        self._candidate_pool_limit = max(20, min(int(candidate_pool_limit), 5000))
 
     def create_explicit(
         self,
@@ -65,6 +67,7 @@ class MemoryService:
         importance: int = 3,
         source_type: MemorySourceType = MemorySourceType.MANUAL,
         source_reference: str | None = None,
+        preserve_original: bool = False,
     ) -> MemoryRecord:
         sensitivity = strictest_sensitivity(
             MemorySensitivity(sensitivity), classify_memory_sensitivity(content)
@@ -74,7 +77,7 @@ class MemoryService:
             if sensitivity is MemorySensitivity.SENSITIVE
             else MemoryStatus.ACTIVE
         )
-        existing = self._find_duplicate(owner_id, memory_type, content)
+        existing = None if preserve_original else self._find_duplicate(owner_id, memory_type, content)
         if existing is not None:
             self._add_statement_evidence(existing, source_reference, content)
             return existing
@@ -91,6 +94,7 @@ class MemoryService:
                 confidence=MemoryConfidence.HIGH,
                 importance=importance,
                 actor_kind="user",
+                preserve_content=preserve_original,
             )
             self._add_statement_evidence(record, source_reference, content)
             self._index(record)
@@ -481,7 +485,9 @@ class MemoryService:
         tokens = _lexical_tokens(query)
         query_cjk = "".join(re.findall(r"[\u4e00-\u9fff]", query))
         query_bigrams = {query_cjk[index : index + 2] for index in range(len(query_cjk) - 1)}
-        active = self.store.list_active_memories(owner_id, limit=200)
+        active = self.store.list_active_memories(
+            owner_id, limit=self._candidate_pool_limit
+        )
         vectors = self.store.get_embeddings(owner_id, tuple(item.id for item in active))
         query_vector = self._embed_query(query) if vectors else None
         ranked: list[tuple[float, MemoryRecord]] = []

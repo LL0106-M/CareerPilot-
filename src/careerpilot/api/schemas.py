@@ -10,6 +10,45 @@ from careerpilot.memory.models import MemoryConfidence, MemorySensitivity, Memor
 from careerpilot.support.policy import SupportMode
 
 
+class CompassDocumentRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    title: str = Field(min_length=1, max_length=240)
+    url: str = Field(default="", max_length=2000)
+    text: str = Field(min_length=1, max_length=30000)
+
+    @field_validator("url")
+    @classmethod
+    def validate_source_url(cls, value: str) -> str:
+        if value:
+            try:
+                parsed = urlsplit(value)
+                valid = (
+                    parsed.scheme in {"http", "https"}
+                    and bool(parsed.hostname)
+                    and not parsed.username
+                )
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("source must be an http(s) URL")
+        return value
+
+
+class CompassRequirementRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    document_id: str = Field(min_length=1, max_length=100)
+    status: Literal["supported", "related", "unprovided", "conflict"]
+    evidence: str = Field(default="", max_length=4000)
+
+    @model_validator(mode="after")
+    def require_evidence(self):
+        if self.status != "unprovided" and not self.evidence:
+            raise ValueError("请补充经历或说明，不能凭空标为匹配或不匹配")
+        return self
+
+
 class VerificationCodeRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -80,6 +119,33 @@ class CompassItemCorrectionRequest(BaseModel):
     value: str = Field(min_length=1, max_length=500)
 
 
+class CompassDirectionUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    status: Literal["confirmed", "paused", "archived"] | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+    reason: str | None = Field(default=None, max_length=2000)
+    context: dict[str, str] | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> "CompassDirectionUpdateRequest":
+        if all(value is None for value in (self.label, self.status, self.reason, self.context)):
+            raise ValueError("at least one direction field must change")
+        if (self.reason is not None or self.context is not None) and self.expected_version is None:
+            raise ValueError("expected_version required for workspace edits")
+        return self
+
+
+class DirectionJourneyDraftRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    question: str = Field(min_length=1, max_length=500)
+    action: str = Field(min_length=1, max_length=500)
+    time_budget_minutes: int = Field(default=30, ge=10, le=240)
+    completion_criteria: list[str] = Field(min_length=1, max_length=6)
+
+
 class OpenLoopUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -122,6 +188,7 @@ class ChatResponse(BaseModel):
     memory_ids: tuple[str, ...] = ()
     direction_signal: DirectionSignalResponse | None = None
     compass_update_batch: dict[str, Any] | None = None
+    compass_record: dict[str, Any] | None = None
 
 
 class AgentRunResponse(BaseModel):
@@ -282,6 +349,7 @@ class IdeaCreateRequest(BaseModel):
     authorization: StorageAuthorization
     sensitivity: MemorySensitivity = MemorySensitivity.NORMAL
     related_goal_memory_id: str | None = Field(default=None, max_length=128)
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class IdeaUpdateRequest(BaseModel):

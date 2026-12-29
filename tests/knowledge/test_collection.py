@@ -29,6 +29,32 @@ class RecordingSearch:
 
 
 @pytest.mark.asyncio
+async def test_same_web_source_keeps_each_targets_collection_context(tmp_path):
+    product = ProductStore(tmp_path / "product.db")
+    rag = SqliteRagStore(tmp_path / "rag.db")
+    processor = KnowledgeCollectionProcessor(product, rag, RecordingSearch())
+    targets = []
+    for index, company in enumerate(("京东", "腾讯")):
+        batch = product.commit_compass_update(
+            "owner-1", run_id=f"run-{index}", conversation_id=f"thread-{index}",
+            label="产品经理", explicitness="explicit", source_quote=company,
+            reason="目标", confidence=.95, company=company, role="产品经理",
+        )
+        targets.append(batch["branch_id"])
+        job_id = product.queue_target_research("owner-1", batch["direction_id"], batch["branch_id"])
+        await processor.process_for_owner(
+            "owner-1", purpose="job_opportunity", collection_job_id=job_id
+        )
+    import json
+
+    rows = rag.list_documents_for_domains(("job_source",))
+    assert len(rows) == 2
+    assert {json.loads(row["metadata_json"])["compass_branch_id"] for row in rows} == set(targets)
+    product.close()
+    rag.close()
+
+
+@pytest.mark.asyncio
 async def test_processor_claims_queued_job_and_saves_sources_to_jobs_library(tmp_path) -> None:
     product = ProductStore(tmp_path / "product.db")
     rag = SqliteRagStore(tmp_path / "rag.db")

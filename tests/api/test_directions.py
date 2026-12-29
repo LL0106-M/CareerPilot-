@@ -12,6 +12,9 @@ from careerpilot.memory.direction_signals import (
     DirectionSignalAction,
 )
 from careerpilot.product_store import ProductStore
+from careerpilot.rag.indexer import RagIndexer
+from careerpilot.rag.models import KnowledgeOrigin, SourceDocument
+from careerpilot.rag.store import SqliteRagStore
 from careerpilot.support.policy import SupportMode
 from tests.api.auth_helpers import build_auth_service, issue_session
 
@@ -137,6 +140,9 @@ def test_chat_persists_explicit_direction_and_returns_server_signal_id(tmp_path)
     assert batch["conversation_id"] == response.json()["conversation_id"]
     assert batch["items"][0]["kind"] == "direction"
     assert batch["items"][0]["status"] == "applied"
+    record = response.json()["compass_record"]
+    assert record["content"] == "我确定要推进这个方向"
+    assert record["direction_id"] == batch["direction_id"]
     dashboard = client.get("/v1/me/dashboard").json()
     assert [item["label"] for item in dashboard["directions"]] == ["用户明确表达的方向"]
     assert dashboard["journey"] == []
@@ -202,4 +208,210 @@ def test_direction_journey_endpoint_requires_owner_and_reuses_existing_journey(t
         "interview_archive",
         "learning_resource",
     }
+    product.close()
+
+
+def test_compass_home_and_detail_return_compact_real_state(tmp_path) -> None:
+    product = ProductStore(tmp_path / "product.db")
+    product.commit_compass_update(
+        OWNER_A,
+        run_id="run-compass-contract",
+        conversation_id="conversation-compass-contract",
+        label="AI 产品经理",
+        explicitness="explicit",
+        source_quote="我想投递京东的 AI 产品经理",
+        reason="用户明确表达了目标岗位",
+        confidence=0.98,
+        company="京东",
+        business="零售 AI",
+        role="AI 产品经理",
+        location="北京",
+        constraints=("希望两个月内开始投递",),
+    )
+    direction = product.list_directions(OWNER_A)[0]
+    auth = build_auth_service(tmp_path / "auth.db")
+    client = TestClient(create_app(product_store=product, auth_service=auth))
+    cookies = issue_session(auth, owner_id=OWNER_A)
+
+    home = client.get("/v1/me/compass", cookies=cookies)
+    detail = client.get(
+        f"/v1/me/compass/directions/{direction['id']}", cookies=cookies
+    )
+
+    assert home.status_code == 200
+    assert home.json()["mode"] == "single_direction"
+    assert home.json()["directions"][0]["label"] == "AI 产品经理"
+    assert home.json()["directions"][0]["branch_count"] == 1
+    assert home.json()["focus_question"]
+    assert detail.status_code == 200
+    assert detail.json()["direction"]["label"] == "AI 产品经理"
+    assert detail.json()["branches"][0]["company"] == "京东"
+    assert detail.json()["branches"][0]["business"] == "零售 AI"
+    assert detail.json()["source"]["quote"] == "我想投递京东的 AI 产品经理"
+    assert detail.json()["open_questions"]
+    product.close()
+
+
+def test_compass_detail_returns_real_job_sources_for_its_business_line(tmp_path) -> None:
+    product = ProductStore(tmp_path / "product.db")
+    batch = product.commit_compass_update(
+        OWNER_A,
+        run_id="run-job-source",
+        conversation_id="conversation-job-source",
+        label="AI 产品经理",
+        explicitness="explicit",
+        source_quote="我想投递京东变色龙的 AI 产品经理",
+        reason="明确目标岗位",
+        confidence=0.98,
+        company="京东",
+        business="变色龙",
+        role="AI 产品经理",
+    )
+    rag = SqliteRagStore(tmp_path / "rag.db")
+    RagIndexer(rag).ingest_document(SourceDocument(
+        id="job-source-1",
+        title="京东变色龙 AI 产品经理招聘",
+        source_uri="https://careers.example.com/jd-ai-pm",
+        source_type="web_search",
+        domain="job_source",
+        text="负责大模型产品规划、需求拆解和跨团队落地，要求有 AI 项目经验。",
+        metadata={
+            "publisher": "京东招聘",
+            "direction_id": batch["direction_id"],
+            "compass_branch_id": batch["branch_id"],
+        },
+        knowledge_origin=KnowledgeOrigin.SYSTEM_WEB,
+    ))
+    RagIndexer(rag).ingest_document(SourceDocument(
+        id="related-job-1",
+        title="京东 AI Agent 产品经理",
+        source_uri="https://careers.example.com/jd-agent-pm",
+        source_type="official_job_page",
+        domain="job_opportunity",
+        text=(
+            "## 岗位概述\n\n负责企业 AI Agent 产品规划。\n\n"
+            "## 核心职责\n\n- 识别业务场景并设计 Agent 产品\n- 协同研发推动产品落地\n\n"
+            "## 任职要求\n\n- 3 年以上产品经验\n- 有 AI 项目经验\n"
+        ),
+        metadata={"organization": "京东", "location": "北京", "experience": "3年以上"},
+        knowledge_origin=KnowledgeOrigin.SYSTEM_CURATED,
+    ))
+    auth = build_auth_service(tmp_path / "auth.db")
+    client = TestClient(create_app(
+        product_store=product, rag_store=rag, auth_service=auth
+    ))
+
+    response = client.get(
+        f"/v1/me/compass/directions/{batch['direction_id']}",
+        cookies=issue_session(auth, owner_id=OWNER_A),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["job_sources"][0] == {
+        "id": "job-source-1",
+        "branch_id": batch["branch_id"],
+        "title": "京东变色龙 AI 产品经理招聘",
+        "publisher": "京东招聘",
+        "url": "https://careers.example.com/jd-ai-pm",
+        "excerpt": "负责大模型产品规划、需求拆解和跨团队落地，要求有 AI 项目经验。",
+        "summary": "负责大模型产品规划、需求拆解和跨团队落地，要求有 AI 项目经验。",
+        "updated_at": "",
+        "match_type": "candidate_target",
+    }
+    assert response.json()["job_sources"][1]["title"] == "京东 AI Agent 产品经理"
+    assert response.json()["job_sources"][1]["match_type"] == "same_company"
+    assert response.json()["job_sources"][1]["branch_id"] is None
+    assert response.json()["job_sources"][1]["target_ids"] == [batch["branch_id"]]
+    assert response.json()["job_sources"][1]["summary"] == "负责企业 AI Agent 产品规划。"
+    assert response.json()["job_sources"][1]["responsibilities"] == [
+        "识别业务场景并设计 Agent 产品", "协同研发推动产品落地"
+    ]
+    assert response.json()["job_sources"][1]["requirements"] == [
+        "3 年以上产品经验", "有 AI 项目经验"
+    ]
+    assert response.json()["job_sources"][1]["location"] == "北京"
+    assert response.json()["job_sources"][1]["experience"] == "3年以上"
+    product.close()
+    rag.close()
+
+
+def test_compass_direction_update_is_owner_scoped_and_can_pause(tmp_path) -> None:
+    product = ProductStore(tmp_path / "product.db")
+    product.record_direction_signal(
+        OWNER_A,
+        source_run_id="run-update-direction",
+        label="旧方向名称",
+        explicitness="explicit",
+        source_quote="我要验证这个方向",
+        reason="明确方向",
+        confidence=0.93,
+    )
+    direction = product.list_directions(OWNER_A)[0]
+    auth = build_auth_service(tmp_path / "auth.db")
+    client = TestClient(create_app(product_store=product, auth_service=auth))
+
+    denied = client.patch(
+        f"/v1/me/compass/directions/{direction['id']}",
+        json={"label": "不应写入"},
+        cookies=issue_session(auth, owner_id=OWNER_B),
+    )
+    updated = client.patch(
+        f"/v1/me/compass/directions/{direction['id']}",
+        json={"label": "AI 产品方向", "status": "paused"},
+        cookies=issue_session(auth, owner_id=OWNER_A),
+    )
+
+    assert denied.status_code == 404
+    assert updated.status_code == 200
+    assert updated.json()["label"] == "AI 产品方向"
+    assert updated.json()["status"] == "paused"
+    detail = product.get_compass_direction(OWNER_A, direction["id"])
+    assert detail is not None
+    assert detail["direction"]["status"] == "paused"
+    product.close()
+
+
+def test_journey_draft_is_editable_and_confirmed_values_are_persisted(tmp_path) -> None:
+    product = ProductStore(tmp_path / "product.db")
+    product.record_direction_signal(
+        OWNER_A,
+        source_run_id="run-draft-direction",
+        label="AI 产品经理",
+        explicitness="explicit",
+        source_quote="我要验证 AI 产品经理方向",
+        reason="明确方向",
+        confidence=0.96,
+    )
+    direction = product.list_directions(OWNER_A)[0]
+    auth = build_auth_service(tmp_path / "auth.db")
+    client = TestClient(create_app(product_store=product, auth_service=auth))
+    cookies = issue_session(auth, owner_id=OWNER_A)
+
+    draft = client.post(
+        f"/v1/me/compass/directions/{direction['id']}/journey-draft",
+        cookies=cookies,
+    )
+    assert draft.status_code == 200
+    assert draft.json()["time_budget_minutes"] == 30
+    assert len(draft.json()["completion_criteria"]) == 3
+
+    confirmed = client.post(
+        f"/v1/me/directions/{direction['id']}/journey",
+        json={
+            "question": "京东的岗位要求和我当前证据差多少？",
+            "action": "拆解一份京东 AI 产品经理 JD",
+            "time_budget_minutes": 25,
+            "completion_criteria": ["找到真实 JD", "标出三条要求"],
+        },
+        cookies=cookies,
+    )
+
+    assert confirmed.status_code == 201
+    assert confirmed.json()["journey"]["why"] == "京东的岗位要求和我当前证据差多少？"
+    validation = next(
+        item for item in confirmed.json()["tasks"] if item["step_kind"] == "validation"
+    )
+    assert validation["title"] == "拆解一份京东 AI 产品经理 JD"
+    assert validation["due"] == "25 分钟"
+    assert "找到真实 JD" in validation["why"]
     product.close()

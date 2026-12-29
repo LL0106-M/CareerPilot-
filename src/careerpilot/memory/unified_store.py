@@ -291,6 +291,7 @@ class SqliteUnifiedMemoryStore:
         metadata: dict[str, Any] | None = None,
         actor_kind: str = "system",
         memory_id: str | None = None,
+        preserve_content: bool = False,
     ) -> MemoryRecord:
         clean = " ".join(content.split())
         if not clean:
@@ -312,7 +313,7 @@ class SqliteUnifiedMemoryStore:
                     record_id,
                     owner_id,
                     memory_type.value,
-                    clean,
+                    content if preserve_content else clean,
                     clean.casefold(),
                     status.value,
                     sensitivity.value,
@@ -383,7 +384,7 @@ class SqliteUnifiedMemoryStore:
               AND (expires_at IS NULL OR expires_at > ?)
             ORDER BY importance DESC, updated_at DESC, rowid DESC LIMIT ?
             """,
-            (owner_id, now, max(1, min(limit, 200))),
+            (owner_id, now, max(1, min(limit, 5000))),
         ).fetchall()
         return tuple(self._record(row) for row in rows)
 

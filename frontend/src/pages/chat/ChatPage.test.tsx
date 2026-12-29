@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -58,6 +58,26 @@ describe('chat page', () => {
     expect(api.getConversation).toHaveBeenCalledWith('companion-1')
   })
 
+  it('passes the selected support mode from home to the real chat request', async () => {
+    vi.mocked(api.chatStream).mockRejectedValue(new Error('预期的离线测试'))
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={[{ pathname: '/chat', state: { draft: '今天只想说说', supportMode: 'listen' } }]}><ChatPage /></MemoryRouter>)
+    expect(screen.getByRole('button', { name: '先听我说' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+    expect(api.chatStream).toHaveBeenCalledWith({ message: '今天只想说说', support_mode: 'listen' }, expect.any(Function))
+    expect(await screen.findByRole('alert')).toHaveTextContent('预期的离线测试')
+    expect(screen.getByLabelText('给泊泊发送消息')).toHaveValue('今天只想说说')
+    expect(screen.queryByText('今天只想说说', { selector: '.chat-message p' })).not.toBeInTheDocument()
+  })
+
+  it('does not submit while a Chinese input method is composing', () => {
+    render(<MemoryRouter><ChatPage /></MemoryRouter>)
+    const input = screen.getByLabelText('给泊泊发送消息')
+    fireEvent.change(input, { target: { value: '想聊一聊' } })
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    expect(api.chatStream).not.toHaveBeenCalled()
+  })
+
   it('asks before adding an implicit direction and persists acceptance', async () => {
     vi.mocked(api.chatStream).mockImplementation(async (_body, onDelta) => {
       onDelta('这可能是一条值得留意的线索。')
@@ -101,6 +121,11 @@ describe('chat page', () => {
           source_quote: '我确定要推进这个方向', reason: '用户明确表达', confidence: 0.99,
           suggested_action: 'add_to_compass', status: 'accepted',
         },
+        compass_record: {
+          id: 'record-1', direction_id: 'direction-1', conversation_id: 'c1',
+          source_turn_id: 'r1', kind: 'decision', content: '我确定要推进这个方向',
+          assistant_context: '我们可以继续梳理。', created_at: '2026-11-25T00:00:00Z',
+        },
       }
     })
     const user = userEvent.setup()
@@ -110,6 +135,7 @@ describe('chat page', () => {
     await user.click(screen.getByRole('button', { name: '发送' }))
 
     expect(await screen.findByText('“用户明确表达的方向”已经加入罗盘。')).toBeInTheDocument()
+    expect(screen.getByText('这轮对话已进入罗盘')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '加入罗盘' })).not.toBeInTheDocument()
   })
 
@@ -143,6 +169,7 @@ describe('chat page', () => {
     await user.click(screen.getByRole('button', { name: '发送' }))
 
     expect(await screen.findByText('本轮刚刚理解')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '查看、纠正或撤销' }))
     expect(screen.getByText('AI 产品经理')).toBeInTheDocument()
     expect(screen.getByText('腾讯')).toBeInTheDocument()
     expect(screen.getByText('混元')).toBeInTheDocument()
@@ -200,6 +227,7 @@ describe('chat page', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><ChatPage /></MemoryRouter>)
 
+    await user.click(screen.getByRole('button', { name: '展开历史对话' }))
     await user.click(await screen.findByRole('button', { name: /真实保存的会话/ }))
 
     expect(await screen.findByText('这是旧问题')).toBeInTheDocument()
@@ -259,6 +287,7 @@ describe('chat page', () => {
     })
     const user = userEvent.setup()
     render(<MemoryRouter><ChatPage /></MemoryRouter>)
+    await user.click(screen.getByRole('button', { name: '展开历史对话' }))
     await user.click(await screen.findByRole('button', { name: /较慢的旧会话/ }))
     await user.type(screen.getByLabelText('给泊泊发送消息'), '开始新问题')
     await user.click(screen.getByRole('button', { name: '发送' }))

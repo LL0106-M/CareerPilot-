@@ -8,6 +8,40 @@ import { JourneyPage } from './JourneyPage'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Journey', () => {
+  it('completes a question action with explicit undecided stance and version', async () => {
+    let completed = false
+    const dashboard = { hypotheses: [], ideas: [], dreaming: [], memories: [], journey: [{ id: 'qt', title: '一次访谈', due: '30 分钟', state: '进行中', related: '产品', direction_id: 'd', question_id: 'q', version: 1 }] }
+    vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        expect(String(input)).toBe('/v1/me/compass/actions/qt')
+        expect(JSON.parse(init.body)).toMatchObject({ state: '已完成', stance: 'undecided', expected_version: 1 })
+        completed = true
+        return new Response(JSON.stringify({ id: 'qt', version: 2 }), { status: 200 })
+      }
+      return new Response(JSON.stringify(dashboard), { status: 200 })
+    }))
+    render(<MemoryRouter><JourneyPage /></MemoryRouter>)
+    await userEvent.click(await screen.findByText('这段航程想了解的问题'))
+    expect(await screen.findByRole('link', { name: /回到原问题/ })).toHaveAttribute('href', '/compass?direction=d&question=q#question-q')
+    await userEvent.click(await screen.findByRole('button', { name: /完成并留下足迹/ }))
+    expect(screen.getByLabelText('这次尝试之后')).toHaveValue('undecided')
+    await userEvent.click(screen.getByRole('button', { name: '直接完成' }))
+    expect(completed).toBe(true)
+  })
+  it('asks for optional reflection and saves it together with completion', async () => {
+    const dashboard = { hypotheses: [], ideas: [], dreaming: [], memories: [], journey: [{ id: 't1', title: '聊聊真实工作', due: '本周', state: '进行中', related: '探索', why: '收集经历' }] }
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => new Response(JSON.stringify(init?.method === 'PATCH' ? { status: 'ok' } : dashboard), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<MemoryRouter><JourneyPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: /完成并留下足迹/ }))
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+    await user.type(screen.getByLabelText('留下收获、顾虑，或新的发现（选填）'), '实际工作比想象中更需要沟通')
+    await user.click(screen.getByRole('button', { name: '保存感受并完成' }))
+    expect(fetchMock).toHaveBeenCalledWith('/v1/me/journey/t1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: '已完成', reflection: '实际工作比想象中更需要沟通' }) }))
+    expect(screen.queryByRole('dialog', { name: '留下这一步的感受' })).not.toBeInTheDocument()
+  })
+
   it('restores the saved future letter after re-entering and refreshes it only on click', async () => {
     const dashboard = {
       hypotheses:[], ideas:[], dreaming:[], memories:[],
@@ -39,6 +73,8 @@ describe('Journey', () => {
 
     const firstVisit = render(<MemoryRouter><JourneyPage /></MemoryRouter>)
     expect(await screen.findByRole('heading',{name:'保存的回信'})).toBeInTheDocument()
+    const workEntry = screen.getByRole('button', { name: '一起准备这一步 · 打开工作区' })
+    expect(workEntry.compareDocumentPosition(screen.getByRole('heading', { name: '保存的回信' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(fetchMock.mock.calls.filter(([,init]) => init?.method === 'POST')).toHaveLength(0)
     firstVisit.unmount()
 
