@@ -1,8 +1,37 @@
-# CareerPilot · 泊泊
+<h1 align="center">
+  <img src="frontend/public/assets/careerpilot-wordmark-v1.webp" alt="CareerPilot · 泊泊" width="320">
+</h1>
 
-理清职业方向，了解岗位，把想法变成一次可以完成的尝试。
+<p align="center">
+  <code>网页端</code> · <code>职业探索</code> · <code>AI 陪伴</code>
+</p>
 
-[了解产品](#what-is-careerpilot) · [功能介绍](#你可以用它做什么) · [开始体验](#从哪里开始) · [技术介绍](#技术介绍) · [技术文档索引](#技术文档索引)
+<h3 align="center">理清职业方向，了解岗位，把想法变成一次可以完成的尝试。</h3>
+
+<p align="center">
+  和泊泊一起整理困惑、查阅岗位、准备行动，也可以与假设中的未来自己聊聊。<br>
+  留下你的方向档案、资料、想法和真实反馈，下次回来接着走。
+</p>
+
+<p align="center">
+  <a href="#从哪里开始"><strong>开始体验 →</strong></a> &nbsp; · &nbsp;
+  <a href="docs/product/README.md"><strong>三分钟看懂产品 →</strong></a>
+</p>
+
+<p align="center">
+  <a href="#what-is-careerpilot">What is CareerPilot?</a> ·
+  <a href="#你可以用它做什么">功能介绍</a> ·
+  <a href="#技术介绍">技术介绍</a> ·
+  <a href="#技术文档索引">文档索引</a>
+</p>
+
+<p align="center">
+  <a href="docs/assets/showcase/compass.jpg">
+    <img src="docs/assets/showcase/compass.jpg" alt="CareerPilot 网页端全景：保留山野场景背景，在罗盘里并排整理自己的问题与岗位情况" width="1100">
+  </a>
+</p>
+
+<p align="center"><sub>界面截图使用独立预览与合成账号数据，仅展示产品交互；不代表真实招聘信息、模型效果或第三方执行成功。</sub></p>
 
 ## What is CareerPilot?
 
@@ -14,49 +43,76 @@
 
 ## 你可以用它做什么
 
-### 理清方向，也弄清这个岗位到底做什么
+每一项功能都留下可以继续使用的内容，而不只是一次回答。点击截图可以查看大图。
 
-在「罗盘」里，把兴趣、困惑、已有经历和待验证的问题放到同一个职业方向下；同时查看岗位日常、能力要求，以及不同公司类型、产业和业务线的差异。已有 JD 可以导入，再记录自己对岗位要求的判断。
-
-你得到的是一份能继续补充的**方向档案：我的问题 + 岗位情况 + 信息来源 + 还需要核实的事**。岗位信息依赖已接入的资料与检索服务，不代表实时覆盖所有招聘渠道。
-
-![罗盘：我的问题与岗位情况并排整理](docs/assets/showcase/compass-detail.jpg)
-
-> 页面截图使用合成演示数据，保留原有场景背景，用于展示交互方式；不代表真实招聘信息、模型效果或第三方执行成功。
-
-### 随时记下小想法，之后再整理
-
-还没想清楚的念头可以先存进「小想法」，不必立即分类，也不必变成任务。需要时让 AI 提出整理和关联建议，再由你确认放到哪个方向下。
-
-你得到的是**保留原文的想法记录，以及确认后的方向关联**。一个念头可以先放着，等有了新经历再回来继续想。
-
-### 有困惑时先聊聊，不急着制定计划
-
-在「和泊泊聊」中表达犹豫、压力或兴趣，可以选择先倾听、梳理问题、探索可能性，或者推进一个行动。对话保留历史，相关的方向更新可以查看和纠正。
-
-你得到的是**可以接着聊的记录和逐渐明确的问题**，而不是每次表达困扰都被塞进一张待办清单。泊泊不提供心理诊断，也不替你决定职业选择。
-
-### 把想尝试的事推进下去，留下做过的成果
-
-在「航程」里，为一次探索行动保存目标、材料、卡点和时间预算，与泊泊一起准备；完成后写下结果与发现。已完成的工作可以从足迹回看，关联罗盘问题的行动还能把反馈带回原来的疑问。
-
-你得到的是**有材料、有讨论、有成果和复盘的行动工作区**。需要安排时间时可以保存日程；连接并授权飞书后，还可以预览、确认日历写入。
-
-![行动工作区：材料、卡点与准备](docs/assets/showcase/action-workspace.jpg)
-
-### 和未来聊聊，看清不同选择的日常与取舍
-
-在「和未来聊聊」里设定城市、时间或生活条件，围绕一种可能的未来持续对话。改变条件可以另开分支，再并排查看不同路径；原来的讨论不会被覆盖。
-
-你得到的是**不同路径的讨论记录、可能的日常、需要取舍的条件和仍然未知的问题**。有启发的发现，经你确认后可以存回罗盘或形成行动草案。这是帮助思考的条件化假设，不是未来预测。
-
-![未来对话：路径、条件与取舍](docs/assets/showcase/future-dialogue.jpg)
-
-### 把岗位、学习和面试资料留在需要它们的地方
-
-在「资料库」查看已收集的岗位、学习资源和面试经验，也可以管理上传的个人资料。罗盘负责把相关信息整理到方向和问题下，资料库则保留可继续查阅的材料。
-
-你得到的是**按用途查阅的资料集合**，不是保证覆盖所有岗位或自动生成的完整课程；内容范围取决于已有资料、采集结果与服务配置。
+<table>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>理清方向，弄清岗位</h3>
+      <p>把兴趣、困惑和经历放到同一个方向下，查看岗位日常、能力要求，以及不同组织与产业的差异。已有 JD 可以导入，再记录自己对岗位要求的判断。</p>
+      <p><strong>你得到：</strong>自己的问题清单、有来源的岗位资料、待核实项，组成一份能继续补充的方向档案。</p>
+      <p><a href="docs/product/careerpilot-product-functions.md#1-罗盘围绕方向组织信息">了解罗盘 →</a></p>
+    </td>
+    <td width="50%" valign="middle">
+      <a href="docs/assets/showcase/compass-detail.jpg"><img src="docs/assets/showcase/compass-detail.jpg" alt="罗盘：并排查看我的问题、岗位情况及来源" width="560"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>小想法，先留下再整理</h3>
+      <p>随手记下还没想清楚的念头，不必立即分类或变成任务。需要时让 AI 提出整理与关联建议，再由你确认放到哪个方向下。</p>
+      <p><strong>你得到：</strong>保留原文的想法记录，以及确认后的方向关联。有了新经历，随时回来继续想。</p>
+      <p><a href="docs/product/careerpilot-product-functions.md#小想法怎么整理">了解想法整理 →</a></p>
+    </td>
+    <td width="50%" valign="middle">
+      <a href="docs/assets/showcase/ideas.jpg"><img src="docs/assets/showcase/ideas.jpg" alt="小想法：随手记录、查看原文，并在确认后关联方向" width="560"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>和泊泊聊，不急着做计划</h3>
+      <p>表达犹豫、压力或兴趣，选择先倾听、梳理问题、探索可能性，或推进一个行动。相关方向更新可以查看和纠正。</p>
+      <p><strong>你得到：</strong>可以接着聊的记录和逐渐明确的问题。并非每次表达困扰，都需要变成一张待办清单。</p>
+      <p><a href="docs/product/careerpilot-product-functions.md#4-泊泊按当前需要调整支持方式">了解泊泊 →</a></p>
+    </td>
+    <td width="50%" valign="middle">
+      <a href="docs/assets/showcase/chat.jpg"><img src="docs/assets/showcase/chat.jpg" alt="泊泊聊天：保留对话上下文，并选择当前需要的支持方式" width="560"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>一起推进，留下行动成果</h3>
+      <p>为一次尝试保存目标、材料、卡点和时间预算，一起准备，完成后记录发现。成果可以从足迹回看，反馈也能关联回罗盘问题。</p>
+      <p><strong>你得到：</strong>有材料、讨论、成果与复盘的行动工作区。需要安排时间时，可保存日程；飞书日历写入需连接、授权和确认。</p>
+      <p><a href="docs/product/careerpilot-product-functions.md#2-航程一起推进">了解行动工作区 →</a></p>
+    </td>
+    <td width="50%" valign="middle">
+      <a href="docs/assets/showcase/action-workspace.jpg"><img src="docs/assets/showcase/action-workspace.jpg" alt="行动工作区：整理访谈提纲、卡点与时间预算" width="560"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>和未来聊聊，看清取舍</h3>
+      <p>设定城市、时间或生活条件，围绕一种可能的未来持续对话。改变条件可以另开分支，再并排查看不同路径，不覆盖原来的讨论。</p>
+      <p><strong>你得到：</strong>可能的日常、需要取舍的条件和仍然未知的问题。确认后的发现可存回罗盘或形成行动草案；它帮助思考，不预测未来。</p>
+      <p><a href="docs/product/careerpilot-product-functions.md#3-航程和未来聊聊">了解未来对话 →</a></p>
+    </td>
+    <td width="50%" valign="middle">
+      <a href="docs/assets/showcase/future-dialogue.jpg"><img src="docs/assets/showcase/future-dialogue.jpg" alt="未来对话：讨论不同条件下的日常、取舍与未知" width="560"></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="middle">
+      <h3>需要的资料，随时回来查</h3>
+      <p>查看已收集的岗位、学习资源和面试经验，管理上传的个人资料。罗盘把相关信息放到方向与问题下，资料库保留可继续查阅的材料。</p>
+      <p><strong>你得到：</strong>按用途整理的资料集合。内容取决于已有材料与采集配置，不承诺覆盖所有岗位或提供完整课程。</p>
+      <p><a href="docs/product/careerpilot-product-functions.md#5-资料记忆与外部能力">了解资料库 →</a></p>
+    </td>
+    <td width="50%" valign="middle">
+      <a href="docs/assets/showcase/knowledge.jpg"><img src="docs/assets/showcase/knowledge.jpg" alt="资料库：分类查看个人资料、岗位信息、往年题目和学习资源" width="560"></a>
+    </td>
+  </tr>
+</table>
 
 ## 为什么不只用一个聊天窗口？
 
